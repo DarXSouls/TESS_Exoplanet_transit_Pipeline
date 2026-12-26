@@ -1,0 +1,98 @@
+label                                      non-planets  planets
+match                                                          
+in the training table                                2        0
+matched                                            120      248
+only at 1/3, 1/2, 2 or 3 times the period            2        5
+star first observed after sector 67                 58       40
+star not in the catalogue                           19       15
+star only at other periods                           0       17
+labels of those in the training table: {'EB': 1, 'NTP': 1}
+matched signals whose star has another event in the training table: 23
+
+matched, of all
+  all        planets 248 of 325  non-planets 120 of 201
+  grazing    planets  21 of 33   non-planets  67 of 98 
+  crowded    planets  19 of 29   non-planets  39 of 68 
+  large      planets  42 of 78   non-planets  91 of 144
+  rest       planets 182 of 217  non-planets  16 of 30 
+
+median            class           matched  unmatched   p (rank test)
+period_catalogue  planets           5.042      6.335   0.014
+period_catalogue  non-planets       2.728      3.692   0.201
+transit_snr       planets           4.183      9.305   0.000
+transit_snr       non-planets       5.059      4.758   0.390
+transits          planets              26          6   0.000
+transits          non-planets          30         10   0.000
+sectors           planets               6          3   0.000
+sectors           non-planets           4          2   0.000
+planet_radius     planets           2.462      7.448   0.000
+planet_radius     non-planets       14.01      11.65   0.116
+depth             planets        0.001039   0.003283   0.000
+depth             non-planets    0.003677   0.004191   0.672
+probability       planets          0.9504     0.9223   0.022
+probability       non-planets        0.13     0.2107   0.494
+our AUC, matched: 0.935
+our AUC, unmatched: 0.897
+
+settled between January and August 2024, for the conformal test
+  updated since February 2024: 26 planets, 34 non-planets
+  at any time (upper limit): 39 planets, 184 non-planets
+
+AUC (95% interval)          plan. FP+FA  ours                      ExoMiner++                ours - ExoMiner++
+all                           248  120   0.935 (0.904 to 0.962)   0.947 (0.923 to 0.967)   -0.012 (-0.037 to 0.012)
+large (inconclusive)           42   91   0.928 (0.884 to 0.964)   0.905 (0.840 to 0.955)   0.023 (-0.036 to 0.090)
+other (inconclusive)          206   29   0.926 (0.832 to 0.992)   0.936 (0.874 to 0.979)   -0.009 (-0.061 to 0.031)
+
+called correctly, percent                  n  ours                    ExoMiner++              ours - ExoMiner++
+all planets                              248  95.6 (93.1 to 97.9)     92.7 (89.2 to 95.8)     2.8 (-1.2 to 6.9)
+all FP + FA                              120  77.5 (70.0 to 84.9)     78.3 (70.8 to 85.7)     -0.8 (-8.3 to 6.7)
+large planets (inconclusive)              42  92.9 (83.3 to 100.0)    85.7 (73.8 to 95.2)     7.1 (-4.8 to 19.0)
+large FP + FA (inconclusive)              91  75.8 (66.3 to 84.6)     81.3 (73.1 to 89.0)     -5.5 (-14.6 to 3.3)
+other planets (inconclusive)             206  96.1 (93.3 to 98.6)     94.2 (90.9 to 97.1)     1.9 (-2.0 to 6.0)
+other FP + FA (inconclusive)              29  82.8 (69.0 to 96.6)     69.0 (51.7 to 82.8)     13.8 (0.0 to 27.6)
+
+--- also with the signals of the training table
+AUC (95% interval)          plan. FP+FA  ours                      ExoMiner++                ours - ExoMiner++
+all                           248  122   0.935 (0.903 to 0.963)   0.947 (0.921 to 0.967)   -0.011 (-0.035 to 0.012)
+large (inconclusive)           42   93   0.927 (0.881 to 0.964)   0.903 (0.839 to 0.952)   0.024 (-0.037 to 0.089)
+other (inconclusive)          206   29   0.926 (0.832 to 0.992)   0.936 (0.874 to 0.979)   -0.009 (-0.061 to 0.031)
+
+called correctly, percent                  n  ours                    ExoMiner++              ours - ExoMiner++
+all planets                              248  95.6 (93.1 to 97.9)     92.7 (89.2 to 95.8)     2.8 (-1.2 to 6.9)
+all FP + FA                              122  77.0 (69.2 to 84.6)     77.9 (70.5 to 85.1)     -0.8 (-8.2 to 6.7)
+large planets (inconclusive)              42  92.9 (83.3 to 100.0)    85.7 (73.8 to 95.2)     7.1 (-4.8 to 19.0)
+large FP + FA (inconclusive)              93  75.3 (65.9 to 83.7)     80.6 (72.0 to 88.2)     -5.4 (-14.0 to 3.3)
+other planets (inconclusive)             206  96.1 (93.3 to 98.6)     94.2 (90.9 to 97.1)     1.9 (-2.0 to 6.0)
+other FP + FA (inconclusive)              29  82.8 (69.0 to 96.6)     69.0 (51.7 to 82.8)     13.8 (0.0 to 27.6)
+
+--- only stars without any event in the training table
+AUC (95% interval)          plan. FP+FA  ours                      ExoMiner++                ours - ExoMiner++
+all                           230  115   0.934 (0.898 to 0.961)   0.946 (0.918 to 0.968)   -0.013 (-0.039 to 0.013)
+large (inconclusive)           39   86   0.925 (0.876 to 0.964)   0.900 (0.834 to 0.956)   0.025 (-0.038 to 0.095)
+other (inconclusive)          191   29   0.927 (0.830 to 0.992)   0.937 (0.878 to 0.979)   -0.010 (-0.063 to 0.030)
+
+called correctly, percent                  n  ours                    ExoMiner++              ours - ExoMiner++
+all planets                              230  95.7 (93.0 to 98.2)     92.6 (89.0 to 95.7)     3.0 (-0.9 to 7.4)
+all FP + FA                              115  76.5 (68.1 to 84.4)     77.4 (69.6 to 85.1)     -0.9 (-8.7 to 7.0)
+large planets (inconclusive)              39  92.3 (82.1 to 100.0)    84.6 (71.8 to 94.9)     7.7 (-5.1 to 20.5)
+large FP + FA (inconclusive)              86  74.4 (64.4 to 83.7)     80.2 (71.3 to 88.1)     -5.8 (-14.9 to 3.5)
+other planets (inconclusive)             191  96.3 (93.6 to 98.5)     94.2 (90.8 to 97.4)     2.1 (-2.1 to 6.4)
+other FP + FA (inconclusive)              29  82.8 (69.0 to 96.6)     69.0 (51.7 to 82.8)     13.8 (0.0 to 27.6)
+
+large non-planets called planet (rows: ours, columns: ExoMiner++)
+exominer  False  True 
+ours                  
+False        63      6
+True         11     11
+      tic     toi label  planet_radius  ours  exominer
+ 16187321 3542.01    FP         14.706 0.921     0.948
+ 61117473 3122.01    FP         13.756 0.653     0.909
+282498590 2492.01    FP         17.999 0.838     0.732
+283015592 4000.01    FP         22.145 0.668     0.685
+286355915 1637.01    FP         17.461 0.836     0.734
+294090620  587.01    FP         15.156 0.966     0.947
+308050066  679.01    FP         16.875 0.925     0.715
+373614579 3799.01    FP         14.948 0.887     0.917
+404610583 5966.01    FP         12.150 0.913     0.864
+405904232 1312.01    FP         13.321 0.937     0.986
+407146536 4279.01    FP         15.750 0.543     0.759

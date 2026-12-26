@@ -537,7 +537,15 @@ def preprocess_dataset(
                         result.metadata_file
                     ),
 
-                    message="Completed"
+                    message="Completed" + "".join(
+
+                        f", {step} dropped sectors {result.metadata[step]['dropped_sectors']}"
+
+                        for step in ("normalization", "detrending")
+
+                        if result.metadata[step]["dropped_sectors"]
+
+                    )
 
                 )
 

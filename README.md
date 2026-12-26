@@ -1,153 +1,96 @@
-# TESS Exoplanet Transit Detection & Vetting Pipeline
+# TESS transit pipeline
 
-A Python research project for building a reproducible workflow around **TESS light curves**: collecting observations, combining public catalog labels, preparing light curves for analysis, and developing toward automated transit-candidate detection and vetting.
+Give it the TIC number of a star. It downloads the TESS 2-minute data, searches for repeating dips, fits a transit to each one and says whether it looks like a planet.
 
-The scientific goal is to help distinguish plausible planetary transits from noise and astrophysical false positives. Reliable vetting matters as much as finding periodic dips: dilution, period aliases, blended eclipsing binaries, grazing geometries, and model uncertainty can all lead to misleading candidate classifications.
-
-> **Project status:** This repository snapshot contains the catalog, ingestion, and preprocessing foundations, plus two exploratory Jupyter notebooks. The downstream BLS detection, feature-extraction, machine-learning, and full transit-fitting/vetting stages are not yet included as complete implementations in this snapshot. See [Experimental validation notes](docs/experimental-validation-notes.md) for development notes whose end-to-end reproduction requires code not currently included here.
-
-## What is implemented in this snapshot?
-
-- **Catalog preparation:** standardizes TOI and eclipsing-binary catalog columns, maps catalog labels to project classes, merges records by TIC ID, and tracks conflicts and pipeline status.
-- **TESS data ingestion:** uses [Lightkurve](https://lightkurve.org/) to search and download TESS light curves. The ingestion code can preserve source FITS files and write extracted light-curve tables as Parquet, along with JSON metadata.
-- **Light-curve preprocessing:** validates the input schema and time ordering, selects a flux series, applies quality filtering, removes missing values, normalizes flux, and detrends observing sectors using Wōtan-based flattening.
-- **Batch workflow:** records download/preprocessing status in the master catalog and writes logs for batch processing.
-- **Notebook-based exploration:** documents the ingestion workflow and demonstrates individual and batch preprocessing, registry/selector use, and basic diagnostic plots.
-
-## Pipeline overview
-
-```mermaid
-flowchart TD
-    A[Public TOI and EB catalogs] --> B[Catalog standardization]
-    B --> C[Master catalog and label/conflict resolution]
-    D[TESS observations via Lightkurve] --> E[Raw FITS + extracted Parquet + JSON metadata]
-    C --> E
-    E --> F[Validation and quality filtering]
-    F --> G[Flux selection and normalization]
-    G --> H[Sector-wise detrending]
-    H --> I[Prepared light curves and preprocessing metadata]
-    I -. planned downstream stage .-> J[BLS transit search]
-    J -. planned downstream stage .-> K[Feature extraction and candidate classification]
-    K -. planned downstream stage .-> L[Transit fitting and false-positive vetting]
+```
+python -m src.run_star 307210830
+python -m src.run_star --list stars.txt
 ```
 
-The dotted downstream stages describe the intended direction of the project; they should not be interpreted as completed end-to-end functionality in this repository snapshot.
+`stars.txt` has one TIC number per line. A list can be stopped and started again: finished stars are kept, failed ones are tried again. Run it from the project folder.
 
-## Repository structure
+## What it does
 
-```text
-.
-├── README.md
-├── requirements.txt
-├── .gitignore
-├── docs/
-│   └── experimental-validation-notes.md
-├── notebooks/
-│   ├── 01_data_ingestion.ipynb
-│   ├── 02_pre_processing.ipynb
-│   └── notebook_setup.py
-├── src/
-│   ├── config.py
-│   ├── catalogs/          # Catalog processing and master-catalog construction
-│   ├── ingestion/         # TESS download and batch-ingestion utilities
-│   ├── preprocessing/    # Validation, cleaning, normalization, detrending
-│   └── utils/             # Project initialization and shared constants
-└── models/                # Reserved for future model artifacts
+1. **Download** the SPOC 2-minute light curves of all sectors from MAST. A star on disk is not downloaded again: delete its folders in `data/raw` and `data/processed` to get newer sectors.
+2. **Clean**: good cadences only, each sector divided by its median, slow trends removed.
+3. **Search** for up to 5 signals with periods from 0.3 to 13 days.
+4. **Fit** a transit model to each signal by nested sampling.
+5. **Judge** it with 50 gradient-boosted models trained on 1,687 known planets and false positives, and give a verdict.
+
+## Output
+
+In `data/results/run_star/TIC_<number>/`:
+
+- `signals.csv`: one row per signal. Period, transit time (BJD - 2457000), depth, duration, radius ratio, planet radius, impact parameter, orbit size and temperature, each with a 68% interval (`_low`, `_high`), then score, verdict and warnings.
+- `signal_<n>.png`: the light curve, the folded transit with the fit, and the numbers.
+- `star.json`: `done`, `no SPOC 2-minute data`, `no signal`, `no signal above SNR 7.1`, or the reason of a failure.
+
+A list also gives `<list>_stars.csv` and `<list>_signals.csv` in `data/results/run_star/`.
+
+| Verdict | Meaning |
+|---|---|
+| planet-like | Looks like the known planets in training, not like the false positives |
+| not planet-like | The other way round |
+| uncertain | Looks like both, or like neither |
+| no verdict: signal too weak | SNR below 7.1. The models never learned what noise looks like, so they cannot judge it |
+
+A signal that could not be measured has no verdict; `status` says why.
+
+| Warning | Meaning |
+|---|---|
+| above 8 Earth radii | Small stars and brown dwarfs are as large as Jupiter. Only a mass measurement can tell |
+| grazing | Impact parameter above 0.8: the radius is poorly known |
+| crowded | Less than 80% of the light in the aperture comes from the star |
+| missing star values | The TESS Input Catalog lacks a value. Without a radius there is no planet radius |
+| SNR below 7.1 | Probably noise. Shown only if the star has nothing stronger |
+
+## What it cannot do
+
+- **The score is not the chance that a new signal is a planet.** It assumes a signal like the TESS Objects of Interest it was trained on, and those were checked by people first. Among unchecked signals far more are false alarms.
+- The search stops at 13 days and needs at least two transits.
+- It gives candidates, never confirmed planets.
+
+## How well it works
+
+Tested from the TIC number to the verdict, with the rules fixed before (`handoff/PLAN_END_TO_END.md`):
+
+| Test | Result |
+|---|---|
+| 483 TOIs with periods below 13 days | 90% found at the right period |
+| Right verdict from start to finish | 84% of 263 planets, 56% of 220 false positives, 71% together |
+| 197 random stars that are no known TOIs or binaries | 0.23 signals above SNR 7.1 per star, one of the 46 called planet-like |
+
+- False positives are the weak spot: 41 of the 193 found were called planet-like, most of them larger than 8 Earth radii.
+- Below SNR 7.1 there is no verdict. In the test the models called such noise planet-like in 35 of 170 stars.
+- On 368 signals that both have judged, no difference from NASA's ExoMiner++ was found: AUC 0.935 against 0.947, difference -0.012 (95% interval -0.037 to 0.012).
+
+## Install
+
+Python 3.11 or later (tested with 3.12), for example with [uv](https://docs.astral.sh/uv/):
+
+```
+uv venv --python 3.12
+uv pip install -r requirements.txt
+python -m pytest
 ```
 
-The `data/`, `plots/`, and `reports/` directories are created locally by project initialization as needed. They are intentionally not committed with the source snapshot.
+One test is skipped without the training light curves.
 
-## Setup
+## What is where
 
-Python 3.10+ is recommended. Use a virtual environment so the project dependencies stay isolated.
+- `src/run_star.py`: the command. It joins `ingestion` (download), `preprocessing` (clean), `detection` (search), `fitting`, `features` and `ml` (model, probability, verdict).
+- `handoff/`: label tables, result tables, the frozen models and the documents. [HANDOFF.md](handoff/HANDOFF.md) has the design, every step and its results. The `PLAN*.md` files were committed in the working repository before the tests they describe.
+- `tests/`: one file per step.
+- Not used by the command: the plugin framework in `src/preprocessing` (everything except `preprocess_lightcurve.py`, `batch_preprocessor.py` and the input models), which is unfinished, and the older downloaders in `src/ingestion`, which need lightkurve.
+- Light curves and the full catalogues are not included. The command downloads what it needs into `data/`. Making the label tables or the training results again needs the catalogues named in `src/catalogs` and about 60 GB of light curves.
 
-### 1. Clone the repository
+## Sources
 
-Replace the URL with your GitHub repository URL after creating the repository.
+- TESS light curves (SPOC) and the TESS Input Catalog: [MAST](https://mast.stsci.edu).
+- TOI table and published planets: [NASA Exoplanet Archive](https://exoplanetarchive.ipac.caltech.edu). Follow-up notes: [ExoFOP](https://exofop.ipac.caltech.edu/tess/).
+- Binaries: TESS Eclipsing Binary Catalog (Prsa et al. 2022).
+- `handoff/exominer_*.csv` hold scores and labels from the ExoMiner++ catalogue (Valizadegan et al. 2025, [Zenodo](https://doi.org/10.5281/zenodo.15466293), CC BY 4.0), matched to our signals.
 
-```bash
-git clone https://github.com/<YOUR-USERNAME>/<YOUR-REPOSITORY>.git
-cd <YOUR-REPOSITORY>
-```
+## Licence
 
-### 2. Create and activate an environment
-
-**Linux / macOS / WSL**
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-```
-
-**Windows PowerShell**
-
-```powershell
-py -m venv .venv
-.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-```
-
-### 3. Install dependencies
-
-```bash
-python -m pip install -r requirements.txt
-```
-
-### 4. Launch the notebooks
-
-```bash
-jupyter lab
-```
-
-Open `notebooks/01_data_ingestion.ipynb` first, then `notebooks/02_pre_processing.ipynb`. The shared `notebooks/notebook_setup.py` adds `src/` to Python's import path and initializes the local project directory structure.
-
-> **Before running:** The notebooks are exploratory and include example TIC IDs and expected local data paths. Check that the IDs and paths refer to the same target and that any required catalog CSV files and downloaded light curves exist. The notebooks may need small adjustments for a fresh environment because this snapshot does not include the generated catalogs or observational data.
-
-## Data and generated files
-
-The project is designed to retrieve public TESS observations at run time rather than commit large datasets to Git. The ingestion code can store:
-
-- **FITS:** original downloaded light-curve products.
-- **Parquet:** tabular time-series data for efficient repeat access.
-- **JSON:** observation and preprocessing metadata.
-- **CSV:** processed catalog, master-catalog, and batch-log tables.
-
-Generated data, local environments, bytecode, and notebook checkpoints are excluded by `.gitignore`. Keep the raw observations and other generated data locally; do not commit large data products unless there is a clear reason and the data's redistribution terms permit it.
-
-## Current workflow
-
-1. **Prepare catalog labels.** Process the TOI and eclipsing-binary catalogs, standardize key fields, and construct a master catalog keyed by TIC ID.
-2. **Ingest light curves.** Search/download TESS observations and store source files plus analysis-friendly tables and metadata.
-3. **Preprocess targets.** Validate data, select a flux series, filter poor-quality or missing samples, normalize the flux, and detrend by observing sector.
-4. **Inspect outputs.** Use the second notebook's diagnostics to examine the prepared time series, trend estimate, missing values, duplicate samples, and batch status.
-5. **Extend the pipeline.** Implement and validate transit search, features, candidate classification, transit modeling, and false-positive diagnostics as separate tested modules.
-
-## Planned next steps
-
-- Add a reproducible Box Least Squares (BLS) transit-search module with period-alias checks.
-- Extract transit and light-curve quality features with documented definitions.
-- Evaluate classical ML and deep-learning classifiers against held-out, catalog-labeled targets.
-- Add transit-model fitting with uncertainty estimates and explicit ambiguous outcomes.
-- Add centroid/difference-image diagnostics to help identify blended eclipsing binaries.
-- Add unit tests, a pinned environment/lock file, command-line entry points, and an end-to-end example using a small public target set.
-
-## Scientific and engineering principles
-
-- Preserve original observations and keep derived products separate.
-- Track provenance, input catalog labels, and processing status.
-- Treat preprocessing choices as measurable transformations, not invisible changes.
-- Avoid overconfident classifications where posterior uncertainties or false-positive diagnostics are inconclusive.
-- Report the distinction between **simulation/fit diagnostics**, **candidate-vetting confidence**, and **observational evidence**.
-
-## Reproducibility and limitations
-
-This is an evolving research codebase, not yet a packaged release. The current snapshot has no automated test suite, no committed example dataset, and no complete end-to-end transit-classification command. Example paths and IDs in the notebooks may require editing. Validation claims in the development notes are preserved for context but are not independently reproducible from the source files included in this snapshot.
-
-## License
-
-No license file is included yet. Add a license before presenting the repository as open source so that reuse permissions are explicit.
-
-## Acknowledgements
-
-TESS observations are accessed through the public archive using Lightkurve. This repository is an independent research/software project; the presence of TESS data or references to a project context should not be read as an official endorsement by NASA, STScI, or ISRO.
+MIT for the code in this repository, see [LICENSE](LICENSE). The transit model comes from `batman-package`, which is installed separately and is under the GPLv3: that matters if you ship both together.

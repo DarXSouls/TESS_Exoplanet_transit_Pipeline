@@ -1,14 +1,15 @@
-# Core data and astronomy
-numpy>=1.24
-pandas>=2.0
-astropy>=5.3
-lightkurve>=2.4
-pyarrow>=12.0
-wotan>=1.10
-tqdm>=4.65
-scipy>=1.10
-
-# Notebooks and diagnostics
-matplotlib>=3.7
-jupyterlab>=4.0
-ipykernel>=6.25
+# The versions all results were made with. The frozen models need this scikit-learn.
+numpy==2.5.5
+scipy==1.18.1
+pandas==3.1.2
+pyarrow==27.0.0
+astropy==8.0.3
+wotan==2.1.2
+batman-package==2.5.3
+setuptools==84.2.1  # batman still imports distutils
+dynesty==3.2.0
+scikit-learn==1.10.0
+joblib==1.6.0
+matplotlib==3.11.2
+tqdm==4.70.2
+pytest==9.2.0

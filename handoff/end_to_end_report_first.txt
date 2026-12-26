@@ -1,0 +1,17 @@
+stars: {'done': 513, 'no signal above SNR 7.1': 38, 'no SPOC 2-minute data': 18}
+Empty DataFrame
+Columns: [tic, status, sectors, signals, planet_like]
+Index: []
+614 TOIs: 18 without 2-minute data, 98 at 13 days or more, or without a period, 498 to find
+
+TOIs under 13 days        n  found  right  unc.  wrong no fit   found, percent          right, of found         right, of all
+headline, all           483    432    343    42     47      0   89.4 (86.6 to 92.1)     79.4 (75.5 to 83.1)     71.0 (66.9 to 74.9)
+headline, planets       263    240    220    14      6      0   91.3 (87.3 to 94.8)     91.7 (88.0 to 94.9)     83.7 (78.7 to 88.1)
+headline, FP + FA       220    192    123    28     41      0   87.3 (82.6 to 91.3)     64.1 (57.2 to 71.0)     55.9 (49.3 to 62.4)
+headline, FP            216    190    123    28     39      0   88.0 (83.7 to 92.1)     64.7 (57.6 to 71.6)     56.9 (50.0 to 63.7)
+headline, FA              4      2      0     0      2      0   50.0 (0.0 to 100.0)     0.0 (0.0 to 0.0)        0.0 (0.0 to 0.0)
+used in steps 2, 3       11     11     10     1      0      0   100.0 (100.0 to 100.0)  90.9 (72.7 to 100.0)    90.9 (72.7 to 100.0)
+label older               4      3      1     1      1      0   75.0 (25.0 to 100.0)    33.3 (0.0 to 100.0)     25.0 (0.0 to 75.0)
+
+not found in the headline: 51, of these 8 at the right period below SNR 7.1, 13 at 1/3, 1/2, 2 or 3 times the period
+signals above SNR 7.1 per star with data: 1.21

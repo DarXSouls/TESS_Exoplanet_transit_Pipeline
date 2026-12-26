@@ -40,26 +40,28 @@ from utils.project_constants import (
 )
 
 
-from preprocessing.bootstrap import build_registry
 
-from preprocessing.pipeline.preprocess_pipeline import (
-    PreprocessPipeline,
-)
 
-from preprocessing.config import (
-    FrameworkConfig,
-    PipelineConfig,
-    PreprocessingConfig,
-)
+
+
+
 
 
 from preprocessing.preprocessing_models.input_models import(
     PreprocessInput,
 )
 
-from preprocessing.preprocessing_models.result_models import(
-    PreprocessResult,
-)
+from dataclasses import dataclass, field
+
+
+@dataclass
+class PreprocessResult:
+    input: PreprocessInput
+    dataframe: pd.DataFrame | None = None
+    metadata: dict = field(default_factory=dict)
+    steps_completed: list = field(default_factory=list)
+    parquet_file: Path | None = None
+    metadata_file: Path | None = None
 
 
 
@@ -300,11 +302,8 @@ def _select_flux(
     # Select Preferred Flux
      
 
-    pdcsap_valid = dataframe["PDCSAP_FLUX"].notna().sum()
-    
-    sap_valid = dataframe["SAP_FLUX"].notna().sum()
-    
-    use_pdcsap = pdcsap_valid >= sap_valid
+    # Not a count against SAP: PDCSAP is always blank on flagged cadences.
+    use_pdcsap = dataframe["PDCSAP_FLUX"].notna().any()
     
     if use_pdcsap:
 
@@ -561,12 +560,14 @@ def _normalize_flux(
     dataframe = result.dataframe.copy()
 
      
-    # Compute normalization factor
+    # Compute one normalization factor per sector
      
 
     if NORMALIZATION_METHOD == "median":
 
-        normalization_factor = dataframe["FLUX"].median()
+        normalization_factors = (
+            dataframe.groupby("SECTOR")["FLUX"].median()
+        )
 
     else:
 
@@ -579,34 +580,46 @@ def _normalize_flux(
         )
 
      
-    # Validate normalization factor
+    # Validate normalization factors
      
 
-    if pd.isna(normalization_factor):
+    # A negative factor would turn dips into bumps. The other
+    # sectors of the star are still good.
+    good = normalization_factors > 0
+
+    dropped_sectors = [
+        int(sector) for sector in normalization_factors.index[~good]
+    ]
+
+    if not good.any():
 
         raise ValueError(
 
-            "Normalization factor is NaN."
+            "Sector median flux must be positive: "
+
+            f"{normalization_factors.to_dict()}"
 
         )
 
-    if normalization_factor == 0:
+    normalization_factors = normalization_factors[good]
 
-        raise ValueError(
-
-            "Normalization factor is zero."
-
-        )
+    dataframe = dataframe[
+        ~dataframe["SECTOR"].isin(dropped_sectors)
+    ].reset_index(
+        drop=True
+    )
 
      
     # Normalize Flux
      
 
+    factor = dataframe["SECTOR"].map(normalization_factors)
+
     dataframe["FLUX"] = (
 
         dataframe["FLUX"]
 
-        / normalization_factor
+        / factor
 
     )
 
@@ -614,7 +627,7 @@ def _normalize_flux(
 
         dataframe["FLUX_ERR"]
 
-        / normalization_factor
+        / factor
 
     )
 
@@ -628,9 +641,12 @@ def _normalize_flux(
 
         "method": NORMALIZATION_METHOD,
 
-        "normalization_factor": float(
-            normalization_factor
-        ),
+        "normalization_factors": {
+            int(sector): float(value)
+            for sector, value in normalization_factors.items()
+        },
+
+        "dropped_sectors": dropped_sectors,
 
         "median_flux_after": float(
             dataframe["FLUX"].median()
@@ -660,11 +676,18 @@ def _normalize_flux(
 # DETRENDING ONE SECTOR
 
 def _detrend_sector(
-    sector_dataframe: pd.DataFrame
+    sector_dataframe: pd.DataFrame,
+    mask: pd.Series | None = None
 ) -> pd.DataFrame:
     """
     Detrend a single TESS sector using
     Wotan Biweight.
+
+    The trend ignores the cadences where mask is True
+    (e.g. known transits) but still runs through them.
+
+    The result is empty if the trend reaches zero: dividing
+    by it would invent dips.
     """
 
     dataframe = sector_dataframe.copy()
@@ -683,13 +706,26 @@ def _detrend_sector(
 
         edge_cutoff=WOTAN_EDGE_CUTOFF,
 
-        return_trend=True
+        return_trend=True,
+
+        mask=None if mask is None else mask.to_numpy()
 
     )
 
     dataframe["DETRENDED_FLUX"] = flattened_flux
 
     dataframe["TREND"] = trend
+
+    if (dataframe["TREND"] <= 0).any():
+
+        return dataframe.iloc[:0]
+
+    if mask is not None:
+
+        # a stretch that is masked completely has no trend
+        dataframe = dataframe[
+            dataframe["TREND"].notna()
+        ]
 
     if not np.isfinite(
         dataframe["DETRENDED_FLUX"]
@@ -715,10 +751,12 @@ def _detrend_sector(
 # DETRENDING ALL SECTORS
 
 def _detrend_dataframe(
-    dataframe: pd.DataFrame
+    dataframe: pd.DataFrame,
+    mask: pd.Series | None = None
 ) -> pd.DataFrame:
     """
     Detrend every sector independently.
+    See _detrend_sector for the mask.
     """
 
     detrended = []
@@ -728,7 +766,8 @@ def _detrend_dataframe(
         detrended.append(
 
             _detrend_sector(
-                sector
+                sector,
+                None if mask is None else mask[sector.index]
             )
 
         )
@@ -740,6 +779,12 @@ def _detrend_dataframe(
         ignore_index=True
 
     )
+
+    if dataframe.empty:
+
+        raise ValueError(
+            "The trend reaches zero in every sector."
+        )
 
     dataframe = dataframe.sort_values(
 
@@ -771,6 +816,11 @@ def _detrend(
 
     )
 
+    dropped_sectors = sorted(
+        set(result.dataframe["SECTOR"].tolist())
+        - set(dataframe["SECTOR"].tolist())
+    )
+
     result.dataframe = dataframe
 
     result.metadata["detrending"] = {
@@ -784,6 +834,8 @@ def _detrend(
         "break_tolerance": WOTAN_BREAK_TOLERANCE,
 
         "edge_cutoff": WOTAN_EDGE_CUTOFF,
+
+        "dropped_sectors": dropped_sectors,
 
         "rows": len(dataframe),
 
@@ -876,6 +928,8 @@ def _build_metadata(
         },
 
         "validation": result.metadata["validation"],
+
+        "flux_selection": result.metadata["flux_selection"],
 
         "quality": result.metadata[
             "quality"
@@ -1064,11 +1118,7 @@ def _save_parquet(
     # Save DataFrame
      
 
-    processed_dataframe = (
-        _build_processed_dataframe(
-            result
-        )
-    )
+    processed_dataframe = result.dataframe
 
     if processed_dataframe.empty:
 
@@ -1229,59 +1279,12 @@ def preprocess_target(
     single light curve.
     """
 
-    # result = _load_dataframe(
-    #     preprocess_input
-    # )
-
-    # result = _validate_dataframe(
-    #     result
-    # )
-
-    # result = _select_flux(
-    #     result
-    # )
-
-    # result = _filter_quality(
-    #     result
-    # )
-
-    # result = _remove_missing(
-    #     result
-    # )
-
-    # result = _normalize_flux(
-    #     result
-    # )
-
-    framework_config = FrameworkConfig()
-
-    pipeline_config = PipelineConfig()
-
-    config = PreprocessingConfig(
-        framework=framework_config,
-        pipeline=pipeline_config,
-    )
-
-    registry = build_registry()
-
-    pipeline = PreprocessPipeline(
-        registry=registry,
-        config=config,
-    )
-
-    framework_result = pipeline.run(
-        preprocess_input
-    )
-
-    processed_dataframe = (
-        _build_processed_dataframe(
-            framework_result
-        )
-    )
-
-
-
-
+    result = _load_dataframe(preprocess_input)
+    result = _validate_dataframe(result)
+    result = _select_flux(result)
+    result = _filter_quality(result)
+    result = _remove_missing(result)
+    result = _normalize_flux(result)
 
     result = _detrend(
         result
