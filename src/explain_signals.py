@@ -1,6 +1,6 @@
 """Sort the planet-like signals of the forward-test stars that are at the period of no TOI by their cause.
 
-python src/explain_signals.py   -> handoff/end_to_end_extra_signals.csv, and the plots of the unexplained ones
+python src/explain_signals.py   -> handoff/end_to_end_extra_signals.csv, and the plots of the reported and unexplained ones
 
 Needs the results of run_star on handoff/end_to_end_forward.txt. The causes are tried in this order:
 known        a published planet has this period
@@ -9,7 +9,8 @@ leftover     the dip is gone when the transits of the stronger signals of the st
 variability  the light curve has bumps as strong as the dip at this period, or the star rotates with it
 unexplained  none of these. That does not make it a planet.
 The rules were fixed before the first run. The 12 signals they left over were then checked one by one: BY_HAND has the
-4 that turned out to be explained, and WHAT_IS_SEEN what the data show for the other 8.
+4 that turned out to be explained and the 3 that others had reported before, and WHAT_IS_SEEN what the data show for
+the other 5. None of them is claimed as a discovery.
 A dip is gone if SNR 7.1 is not reached any more, and less than half of its depth or fewer than 2 transits are left.
 """
 import io
@@ -37,22 +38,23 @@ from preprocessing.preprocess_lightcurve import _detrend_dataframe
 from run_star import RESULTS
 
 EXTRA = PROJECT_ROOT / "handoff/end_to_end_extra_signals.csv"
-PLOTS = PROJECT_ROOT / "handoff/end_to_end_unexplained"
+PLOTS = PROJECT_ROOT / "handoff/end_to_end_extra_plots"
 ARCHIVE = "https://exoplanetarchive.ipac.caltech.edu/TAP/sync?"
 USUAL_DURATION = 0.15  # days, where the catalogue has none
+CREDIT = "github.com/eumemic/exoplanets (October 2026)"
 BY_HAND = {
     (258804746, 2): ("alias", "2 times TOI-2431 b, every other transit; the cut left part of them, its published times are slightly off"),
     (347332255, 1): ("alias", "three of its dips are transits of HD 110067 b and d"),
     (63898957, 2): ("known", "TOI 261.02: same depth and duration, and ExoFOP calls its listed period of 13.04 days ambiguous"),
-    (30499203, 2): ("leftover", "3 times TOI 4294.01, just beside its masked dips")}
+    (30499203, 2): ("leftover", "3 times TOI 4294.01, just beside its masked dips"),
+    (124573851, 2): ("already reported", f"9.529 days, {CREDIT}"),
+    (72668830, 3): ("already reported", f"2.001 days, {CREDIT}"),
+    (39516274, 2): ("half of a reported 14.216-day signal", f"{CREDIT}; alternate dips are 353 +- 28 and 61 +- 38 ppm deep")}
 WHAT_IS_SEEN = {
     (9989136, 3): "2 full dips, the other times show none; variable star",
-    (39516274, 2): "17 shallow dips, close to the threshold",
-    (72668830, 3): "76 shallow dips; the star has two open candidates at 5.10 and 12.49 days",
-    (124573851, 2): "10 dips of similar depth in 4 sectors; the star has the planet TOI-669 b at 3.95 days",
     (164767175, 3): "22 shallow dips, close to the threshold; the star has two planets at 10.75 and 19.61 days",
     (189013222, 1): "depths differ by more than 10 times from dip to dip, close to the threshold; variable star",
-    (317597583, 2): "53 very shallow dips; two stars in the pixel",
+    (317597583, 2): f"53 very shallow dips; two stars in the pixel; same period in a follow-up table of {CREDIT}, where a star 10 arcsec away could cause it",
     (359271092, 2): "65 very shallow dips, close to the threshold; crowded field"}
 
 
@@ -166,9 +168,10 @@ def main():
     table = causes.merge(extra[columns], on=["tic", "signal"], validate="1:1").sort_values(["cause", "tic", "signal"])
     table.to_csv(EXTRA, index=False)
     print(len(table), "signals on", table.tic.nunique(), "stars\n" + table.cause.value_counts().to_string())
+    print("None of these signals is claimed as a discovery.")
     print(table[["tic", "signal", "cause", "by_hand", "period_days", "snr", "depth_ppm", "because"]].round(3).to_string(index=False))
     PLOTS.mkdir(exist_ok=True)
-    for row in table[table.cause == "unexplained"].itertuples():
+    for row in table[~table.cause.isin(["known", "alias", "leftover", "variability"])].itertuples():
         shutil.copy(RESULTS / f"TIC_{row.tic}" / f"signal_{row.signal}.png", PLOTS / f"TIC_{row.tic}_signal_{row.signal}.png")
 
 

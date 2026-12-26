@@ -49,6 +49,7 @@ A signal that could not be measured has no verdict; `status` says why.
 - **The score is not the chance that a new signal is a planet.** It assumes a signal like the TESS Objects of Interest it was trained on, and those were checked by people first. Among unchecked signals far more are false alarms.
 - The search stops at 13 days and needs at least two transits.
 - It gives candidates, never confirmed planets.
+- **No signal in this repository is claimed as a discovery.** In the tests, 8 planet-like signals matched no known planet or TOI. [github.com/eumemic/exoplanets](https://github.com/eumemic/exoplanets) (October 2026) had already reported TIC 124573851 (9.529 days), TIC 72668830 (2.001 days) and TIC 39516274 (14.216 days, of which we found half), and has the period of TIC 317597583 in a follow-up table. That one and the other 4 are unexplained. The table is in [HANDOFF.md](handoff/HANDOFF.md).
 
 ## How well it works
 

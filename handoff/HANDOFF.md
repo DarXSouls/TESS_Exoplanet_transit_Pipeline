@@ -191,7 +191,7 @@ Do one stage at a time. Do not start the next until the "done when" line is met.
    - **Below SNR 7.1 there is no verdict.** `run_star` now shows "no verdict: signal too weak". When the tests were run it still gave one, and `end_to_end_report.txt` counts them. The best weak signal of the other 170 stars was called planet-like 35 times. That is noise: the model never learned what noise looks like, only planets and false positives.
    - **One bug, one rerun.** The first run of test 1 blanked the row of a signal that could not be measured when another signal of the star could: 5 rows on 4 stars. Those 4 stars were run again after the fix. First result (`end_to_end_report_first.txt`): 432 instead of 434 of 483 found, and the same 343 right (71.0%). Test 2 had been started with the bug, was stopped before its results were read, and was run again from the start.
    - Known weakness, not changed: cutting out the other signals can leave too little data to measure a good one. TOI 1472.01 (planet, SNR 21) was lost this way, because three weaker signals of 0.4 and 0.8 days were cut out first. In all, 15 of 711 signals on the forward-test stars could not be measured.
-   - **The 52 planet-like signals at the period of no TOI, by cause** (`src/explain_signals.py`, `end_to_end_extra_signals.csv`, `end_to_end_extra_report.txt`). The test: cut out the known transits and see whether the dip is still there. The rules were fixed first; 4 signals they left over were then sorted by hand (`by_hand` in the table):
+   - **The 52 planet-like signals at the period of no TOI, by cause** (`src/explain_signals.py`, `end_to_end_extra_signals.csv`, `end_to_end_extra_report.txt`). The test: cut out the known transits and see whether the dip is still there. The rules were fixed first; 7 of the 12 signals they left over were then sorted by hand (`by_hand` in the table):
 
    | Cause | Signals |
    |---|---|
@@ -199,21 +199,24 @@ Do one stage at a time. Do not start the next until the "done when" line is met.
    | A published planet or another TOI: TOI-1839 c, TOI-406 c, HD 110067 b, and TOI 261.02, whose listed period is ambiguous | 4 |
    | Leftover beside a masked transit (TOI 4294.01) | 1 |
    | Variability of the star (as strong bumps, or the rotation period) | 0 |
-   | Unexplained | 8 |
+   | Already reported by [github.com/eumemic/exoplanets](https://github.com/eumemic/exoplanets) (October 2026) | 2 |
+   | Half of a 14.216-day signal reported by [github.com/eumemic/exoplanets](https://github.com/eumemic/exoplanets) (October 2026) | 1 |
+   | Unexplained | 5 |
 
-   - **The 8 unexplained signals are not planets, only signals nobody has explained here.** Their plots are in `end_to_end_unexplained/`:
+   - **None of these signals is claimed as a discovery, and none is called a planet.** The 8 signals that the other causes do not cover were compared on 26 December 2026 with [github.com/eumemic/exoplanets](https://github.com/eumemic/exoplanets) (October 2026, an independent TESS search) and with the TOI and community candidate (CTOI) lists of ExoFOP. That repository reported 3 of them before us and has a 4th in a follow-up table. ExoFOP lists none of the 8. Plots are in `end_to_end_extra_plots/`:
 
-   | TIC | Signal | Period, days | SNR | Depth, ppm | What the data show |
-   |---|---|---|---|---|---|
-   | 124573851 | 2 | 9.529 | 8.4 | 480 | 10 dips of similar depth in 4 sectors; TOI-669 b is on this star |
-   | 72668830 | 3 | 2.001 | 9.4 | 305 | 76 shallow dips; two open candidates on this star |
-   | 317597583 | 2 | 4.574 | 8.3 | 164 | 53 very shallow dips; two stars in the pixel |
-   | 164767175 | 3 | 5.839 | 7.9 | 236 | 22 shallow dips; two planets on this star |
-   | 359271092 | 2 | 2.427 | 7.4 | 89 | 65 very shallow dips; crowded field |
-   | 39516274 | 2 | 7.108 | 7.3 | 230 | 17 shallow dips, close to the threshold |
-   | 9989136 | 3 | 12.163 | 8.8 | 1194 | Looks like an artefact: 2 ragged dips, none at the other times; variable star |
-   | 189013222 | 1 | 9.882 | 7.2 | 2119 | Looks like an artefact: depths differ by more than 10 times; variable star |
+   | TIC | Signal | Period, days | SNR | Depth, ppm | Cause | What the data show |
+   |---|---|---|---|---|---|---|
+   | 124573851 | 2 | 9.529 | 8.4 | 480 | Already reported by [github.com/eumemic/exoplanets](https://github.com/eumemic/exoplanets) | 10 dips of similar depth in 4 sectors; TOI-669 b is on this star |
+   | 72668830 | 3 | 2.001 | 9.4 | 305 | Already reported by [github.com/eumemic/exoplanets](https://github.com/eumemic/exoplanets) | 76 shallow dips; two open candidates on this star |
+   | 39516274 | 2 | 7.108 | 7.3 | 230 | Half of a 14.216-day signal reported by [github.com/eumemic/exoplanets](https://github.com/eumemic/exoplanets) | Alternate dips are 353 ± 28 and 61 ± 38 ppm deep: every other dip is not significant |
+   | 317597583 | 2 | 4.574 | 8.3 | 164 | Unexplained | 53 very shallow dips; two stars in the pixel. The follow-up table of [github.com/eumemic/exoplanets](https://github.com/eumemic/exoplanets) has the same period, not as a candidate: a star 10 arcsec away could cause the dip |
+   | 164767175 | 3 | 5.839 | 7.9 | 236 | Unexplained | 22 shallow dips; two planets on this star |
+   | 359271092 | 2 | 2.427 | 7.4 | 89 | Unexplained | 65 very shallow dips; crowded field |
+   | 9989136 | 3 | 12.163 | 8.8 | 1194 | Unexplained | Looks like an artefact: 2 ragged dips, none at the other times; variable star |
+   | 189013222 | 1 | 9.882 | 7.2 | 2119 | Unexplained | Looks like an artefact: depths differ by more than 10 times; variable star |
 
+   - The alternate dips of TIC 39516274, measured again on the binned light curve of this pipeline: 315 ± 25 and 38 ± 32 ppm. The search stops at 13 days, so it could only find half of the 14.216 days.
    - Star values come from the TESS Input Catalog, not from the TOI table. The interval factors of step 6 are applied to the radius ratio, and through it to the planet radius.
 
 ## Inputs
