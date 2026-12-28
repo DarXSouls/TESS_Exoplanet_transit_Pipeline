@@ -10,7 +10,7 @@ import pandas as pd
 from dynesty import NestedSampler
 from scipy.special import ndtri
 
-from detection.transit_search import BIN_DAYS, _prepare
+from detection.transit_search import _prepare, bin_width
 from preprocessing.preprocess_lightcurve import _detrend_dataframe
 
 SUN_AXIS = 4.21  # orbit size over star radius for the Sun at P = 1 d; grows as (density P^2)^(1/3)
@@ -22,8 +22,14 @@ LIMB_LIMITS = np.array([[0.1, 0.5], [0.05, 0.45]])  # quadratic law, covers 3000
 BASELINE_DAYS = 0.1  # fitted on each side of a transit, beyond one search duration
 NOISE_WINDOWS = 80
 MINUTES_PER_DAY = 1440
-BIN_AVERAGE = np.r_[0.5, np.ones(9), 0.5] / 10  # a 10-minute bin on a 1-minute grid
 PARAMETERS = ["period", "t0", "radius_ratio", "impact", "axis_ratio", "inclination", "duration", "depth"]
+
+
+def bin_average(width):
+    """Weights that average a 1-minute grid over one time bin, the same number of minutes on both sides."""
+    minutes = round(width * MINUTES_PER_DAY, 6)
+    side = int(np.ceil((minutes - 1) / 2))
+    return np.clip((minutes + 1) / 2 - np.abs(np.arange(-side, side + 1)), 0, 1) / minutes
 
 
 def in_transit(time, signal):
@@ -86,7 +92,7 @@ class _Windows:
         box = self.without_line(inside)
         strength = np.bincount(self.window, self.weight * box ** 2)
         self.box = box / np.sqrt(np.maximum(strength, 1e-9))[self.window]
-        covered = np.bincount(self.window, inside) > 0.7 * duration / BIN_DAYS
+        covered = np.bincount(self.window, inside) > 0.7 * duration / bin_width(t)
         self.complete = covered & (strength > 0.3 * np.bincount(self.window, self.weight * inside))
 
     def without_line(self, values):
@@ -138,7 +144,9 @@ def fit_transit(lightcurve, signal, density, live_points=500, seed=0):
     centre = t0 + middle * period
 
     reach = np.abs(data.x).max() + 1.5 * duration  # the prior lets a transit move this far
-    grid = np.arange(-5.0, reach * MINUTES_PER_DAY + 8) / MINUTES_PER_DAY
+    average = bin_average(bin_width(t))
+    side = len(average) // 2
+    grid = np.arange(-float(side), reach * MINUTES_PER_DAY + side + 3) / MINUTES_PER_DAY
     model = batman.TransitModel(batman_parameters(period, np.array([0.1, 0, 0, 0, 0])), grid)
 
     def prior(u):
@@ -149,7 +157,7 @@ def fit_transit(lightcurve, signal, density, live_points=500, seed=0):
         params = batman_parameters(theta[0], theta[2:])
         if params.a < 1 + params.rp:  # an orbit inside the star
             return -1e10 * (2 + params.rp - params.a)
-        profile = np.convolve(1 - model.light_curve(params), BIN_AVERAGE, "valid")
+        profile = np.convolve(1 - model.light_curve(params), average, "valid")
         minute = np.abs(data.x - (theta[1] - centre) - epoch * (theta[0] - period)) * MINUTES_PER_DAY
         cell = minute.astype(int)
         dip = profile[cell] + (minute - cell) * (profile[cell + 1] - profile[cell])

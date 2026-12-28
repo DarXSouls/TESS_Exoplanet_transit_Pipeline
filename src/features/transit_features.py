@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 from astropy.timeseries import BoxLeastSquares
 
-from detection.transit_search import BIN_DAYS, SUN_DURATION, _prepare
+from detection.transit_search import SUN_DURATION, _prepare, bin_width, star_bin_width, time_bins
 from fitting.transit_fit import BASELINE_DAYS, _Windows, in_transit, transit_duration
 from preprocessing.preprocess_lightcurve import _detrend_dataframe
 
@@ -25,7 +25,7 @@ def _box(binned, period, reach):
     """Best box within reach of the period: period, t0 and duration."""
     t, y, dy = binned
     durations = SUN_DURATION * period ** (1 / 3) * WIDTHS
-    durations = durations[(durations > BIN_DAYS) & (durations < MAX_DUTY * period * (1 - reach))]
+    durations = durations[(durations > bin_width(t)) & (durations < MAX_DUTY * period * (1 - reach))]
     # over the whole light curve a step moves a transit by at most half the shortest duration
     step = 0.5 * durations[0] * period / max(t[-1] - t[0], period)
     periods = period + step * np.arange(-np.ceil(reach * period / step), np.ceil(reach * period / step) + 1)
@@ -82,10 +82,11 @@ def _secondary(binned, signal, noise):
 
 
 def _centroid_shift(lightcurve, signal):
-    """How far the light moves during the dips, in pixels, beyond 2 sigma of noise."""
+    """How far the light moves during the dips, in TESS pixels, beyond 2 sigma of noise."""
     size = weight = 0.0
+    width = star_bin_width(lightcurve)
     for _, sector in lightcurve.dropna(subset=["MOM_CENTR1", "MOM_CENTR2"]).groupby("SECTOR"):
-        table = sector.groupby(np.floor((sector.TIME - sector.TIME.iloc[0]) / BIN_DAYS))[["TIME", "MOM_CENTR1", "MOM_CENTR2"]].mean()
+        table = sector.groupby(time_bins(sector.TIME.to_numpy(float), width))[["TIME", "MOM_CENTR1", "MOM_CENTR2"]].mean()
         moves, variances = [], []
         for column in ("MOM_CENTR1", "MOM_CENTR2"):
             binned = table.TIME.to_numpy(), 1 - table[column].to_numpy(), np.ones(len(table))

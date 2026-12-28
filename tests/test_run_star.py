@@ -25,11 +25,11 @@ def test_other_signals_are_cut_but_not_the_signal_or_its_secondary():
 
 
 def _star(**values):
-    return pd.Series({"radius": 1.0, "logg": 4.4, "teff": 5800.0, "radius_error": 0.05, "teff_error": 100.0} | values)
+    return pd.Series({"tic": 1.0, "radius": 1.0, "logg": 4.4, "teff": 5800.0, "radius_error": 0.05, "teff_error": 100.0} | values)
 
 
 def _signal(**values):
-    row = dict.fromkeys(FEATURES, 0.0) | {"tic": 1, "signal": 1, "status": "measured", "snr": 20.0, "repeat": False, "sectors": 2,
+    row = dict.fromkeys(FEATURES, 0.0) | {"tic": 1, "star": "TIC 1", "signal": 1, "status": "measured", "snr": 20.0, "repeat": False, "sectors": 2,
         "crowdsap": 0.99, "transit_snr": 5.0, "transits": 9, "planet_radius": 10.9, "impact": 0.2, "impact_low": 0.1, "impact_high": 0.3}
     for name, value in {"period": 3.0, "t0": 1000.0, "radius_ratio": 0.1, "axis_ratio": 8.0, "duration": 0.1, "depth": 0.01}.items():
         row |= {name: value, name + "_low": 0.99 * value, name + "_high": 1.01 * value}
@@ -55,13 +55,13 @@ def test_units_star_errors_and_warnings():
 
 def test_stars_without_data_or_signal(tmp_path, monkeypatch):
     monkeypatch.setattr(run_star, "RESULTS", tmp_path)
-    assert run_star.run_star(1, None, _star())["status"] == "no SPOC 2-minute data"
+    assert run_star.run_star("TIC_1", None, _star())["status"] == "no SPOC 2-minute data"
     empty = pd.DataFrame({"TIME": [], "SECTOR": [], "DETRENDED_FLUX": []})
-    monkeypatch.setattr(run_star, "load_star", lambda tic, lightcurves: (empty, pd.Series(dtype=float)))
-    assert run_star.run_star(2, [], _star())["status"] == "no signal"
-    monkeypatch.setattr(run_star, "load_star", lambda tic, lightcurves: 1 / 0)
-    assert run_star.run_star(3, [], _star())["status"].startswith("failed: ZeroDivisionError")
-    assert run_star._finished(1) and run_star._finished(3) is None  # a failed star is tried again
+    monkeypatch.setattr(run_star, "load_star", lambda name, files: (empty, pd.Series(dtype=float)))
+    assert run_star.run_star("TIC_2", [], _star())["status"] == "no signal"
+    monkeypatch.setattr(run_star, "load_star", lambda name, files: 1 / 0)
+    assert run_star.run_star("TIC_3", [], _star())["status"].startswith("failed: ZeroDivisionError")
+    assert run_star._finished("TIC_1") and run_star._finished("TIC_3") is None  # a failed star is tried again
     assert len(pd.read_csv(tmp_path / "TIC_2/signals.csv")) == 0
 
 

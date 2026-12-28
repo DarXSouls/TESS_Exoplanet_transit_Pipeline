@@ -1076,7 +1076,7 @@ def _save_parquet(
 
         parquet_directory
 
-        / f"TIC_{result.input.tic_id}"
+        / result.input.target_directory
 
     )
 
@@ -1126,10 +1126,13 @@ def _save_parquet(
             "Cannot save an empty dataframe."
         )
 
+    # under its final name only when complete: a run can be stopped here
+    part = parquet_file.with_suffix(".part")
     processed_dataframe.to_parquet(
-        parquet_file,
+        part,
         index=False,
     )
+    part.replace(parquet_file)
 
      
     # Update Result
@@ -1202,7 +1205,7 @@ def _save_metadata(
 
     tic_directory = (
         metadata_directory
-        / f"TIC_{result.input.tic_id}"
+        / result.input.target_directory
     )
 
     tic_directory.mkdir(

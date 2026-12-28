@@ -1,11 +1,15 @@
-"""All stages for one star, from its TIC number to a verdict on every signal.
+"""All stages for one star, from its catalogue number to a verdict on every signal.
 
-python -m src.run_star 307210830          one star
-python -m src.run_star --list stars.txt   one TIC number per line; stars that are finished already are kept
+python -m src.run_star 307210830          one star, TESS 2-minute data
+python -m src.run_star FFI 307210830      the same star, TESS full-frame images
+python -m src.run_star KIC 11446443       a Kepler star
+python -m src.run_star EPIC 201367065     a K2 star
+python -m src.run_star EVEREST 201367065  the same star, light curve of EVEREST 2.0
+python -m src.run_star --list stars.txt   one star per line, written as above; finished stars are kept
 
-Results are in data/results/run_star: per star TIC_<number>/signals.csv and one plot page per signal, and for
-a list also <list>_stars.csv and <list>_signals.csv. A star on disk is not downloaded again: delete its folders
-in data/raw and data/processed to get newer sectors.
+Results are in data/results/run_star: per star TIC_<number>/signals.csv (or FFI_, KIC_, EPIC_, EVEREST_) and one plot page
+per signal, and for a list also <list>_stars.csv and <list>_signals.csv. A star on disk is not downloaded again:
+delete its folders in data/raw and data/processed to get newer sectors.
 """
 import argparse
 import functools
@@ -13,6 +17,7 @@ import json
 import os
 import shutil
 import sys
+import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
@@ -27,11 +32,12 @@ from matplotlib.figure import Figure
 from tqdm import tqdm
 
 from config import PROCESSED_DIR, RAW_DIR, RESULTS_DIR
-from detection.transit_search import MAX_PERIOD, MIN_SNR, _prepare, search_lightcurve
-from features.measure_signals import FROZEN, WORKERS, measure_signal, star_values
+from detection.transit_search import MAX_PERIOD, MIN_SNR, _prepare, bin_width, search_lightcurve
+from features.measure_signals import FROZEN, WORKERS, measure_signal
 from features.transit_features import EARTH_RADII, locate
-from fitting.transit_fit import BIN_AVERAGE, MINUTES_PER_DAY, in_transit
-from ingestion.download_stars import _crowdsap, download_star, find_lightcurves
+from fitting.transit_fit import MINUTES_PER_DAY, bin_average, in_transit
+from ingestion.download_stars import _read_sector, fetch_star
+from ingestion.other_data import NO_DATA, crowdsap, find_files, kepler_files, parse_star, read_file, split, star_values
 from ml.confidence import RULES, _apply, rescale
 from preprocessing.preprocess_lightcurve import _detrend_dataframe, preprocess_target
 from preprocessing.preprocessing_models.input_models import PreprocessInput
@@ -44,9 +50,10 @@ TOO_WEAK = "no verdict: signal too weak"  # the models never learned what noise 
 SOLAR_RADIUS_AU = 0.00465047
 FITTED = {"period_days": ("period", 1), "t0_btjd": ("t0", 1), "depth_ppm": ("depth", 1e6), "duration_hours": ("duration", 24),
           "impact": ("impact", 1), "orbit_star_radii": ("axis_ratio", 1)}
-COLUMNS = ["tic", "signal", "status", "verdict", "score", "warnings", "snr", "repeat", "sectors", "transits",
+COLUMNS = ["tic", "star", "signal", "status", "verdict", "score", "warnings", "snr", "repeat", "sectors", "transits",
            *(name + end for name in ["period_days", "t0_btjd", "depth_ppm", "duration_hours", "radius_ratio", "radius_earth",
                                      "impact", "orbit_star_radii", "orbit_au", "temperature_k"] for end in ("", "_low", "_high")), "note"]
+STATE = ["tic", "star", "status", "sectors", "signals", "planet_like", "seconds"]
 INK, MUTED, POINTS, BLUE, ORANGE = "#191919", "#666666", "#b8b8b8", "#257de0", "#f47230"
 
 
@@ -55,19 +62,20 @@ def _frozen():
     return joblib.load(FROZEN), json.loads(RULES.read_text())
 
 
-def load_star(tic, lightcurves):
+def load_star(name, files):
     """The clean light curve of a star, and its CROWDSAP by sector. Downloads what is not on disk."""
-    raw = next(RAW_DIR.glob(f"*/parquet/TIC_{tic}/lightcurve.parquet"), None)
+    kind, number = split(name)
+    raw = next(RAW_DIR.glob(f"*/parquet/{name}/lightcurve.parquet"), None)
     if raw is None:
-        error = download_star((tic, "science_sector", lightcurves))
+        error = fetch_star(name, "science_sector", kepler_files(number) if kind == "KIC" else files, lambda path: _read_sector(path, number) if kind == "TIC" else read_file(path, name))
         if error:
             raise RuntimeError(f"download failed, {error}")
-        raw = RAW_DIR / f"science_sector/parquet/TIC_{tic}/lightcurve.parquet"
-    clean = next(PROCESSED_DIR.glob(f"*/parquet/TIC_{tic}/lightcurve.parquet"), None)
+        raw = RAW_DIR / f"science_sector/parquet/{name}/lightcurve.parquet"
+    clean = next(PROCESSED_DIR.glob(f"*/parquet/{name}/lightcurve.parquet"), None)
     if clean is None:
-        clean = preprocess_target(PreprocessInput(tic, None, "run_star", raw)).parquet_file
-    crowdsap = {sector: share for _, sector, share in map(_crowdsap, RAW_DIR.glob(f"*/fits/TIC_{tic}/*.fits"))}
-    return pd.read_parquet(clean), pd.Series(crowdsap, dtype=float)
+        clean = preprocess_target(PreprocessInput(number, None, "run_star", raw, name)).parquet_file
+    files = [path for path in RAW_DIR.glob(f"*/fits/{name}/*.fits") if "everest" not in path.name]  # those have no CROWDSAP
+    return pd.read_parquet(clean), pd.Series(dict(map(crowdsap, files)), dtype=float)
 
 
 def cut_others(lightcurve, found, i):
@@ -122,6 +130,7 @@ def finish(table, star):
         "grazing": row.impact > 0.8,
         "crowded": row.crowdsap < 0.8,
         "missing star values: " + ", ".join(missing): bool(missing),
+        "judge was trained on TESS data only": str(row.star).startswith(("KIC", "EPIC", "EVEREST")),
         f"SNR below {MIN_SNR}": row.snr < MIN_SNR}.items() if applies) for row in table.itertuples()]
     return table
 
@@ -148,13 +157,13 @@ def plot_page(path, row, lightcurve, place):
     whole.plot(day[nearest[seen]], np.full(seen.sum(), low - 0.6 * room), "^", ms=5, color=ORANGE, label="transit")
     whole.set(xlabel="Days of data, longer gaps cut to one day", ylabel="Flux", ylim=(low - room, high + room), xlim=(day[0], day[-1]))
     whole.legend(loc="upper right", frameon=False)
-    whole.set_title(f"TIC {row.tic}, signal {row.signal}: {row.verdict}", loc="left", color=INK, fontsize=14)
+    whole.set_title(f"{row.star}, signal {row.signal}: {row.verdict}", loc="left", color=INK, fontsize=14)
 
     folded, words = bottom.subplots(1, 2, width_ratios=[1.5, 1])
     hours = 24 * ((t - row.t0 + row.period / 2) % row.period - row.period / 2)
     reach = 24 * min(1.5 * row.duration, row.period / 2)
     near = np.abs(hours) < reach
-    folded.plot(hours[near], y[near], ".", ms=3, color=POINTS, rasterized=True, label="10-minute bins")
+    folded.plot(hours[near], y[near], ".", ms=3, color=POINTS, rasterized=True, label=f"{MINUTES_PER_DAY * bin_width(t):.0f}-minute bins")
     edges = np.linspace(-reach, reach, 31)
     average = pd.Series(y[near]).groupby(np.digitize(hours[near], edges)).mean()
     folded.plot((edges[average.index - 1] + edges[average.index]) / 2, average, "o", ms=6, color=BLUE, mec="white", label="average")
@@ -162,9 +171,11 @@ def plot_page(path, row, lightcurve, place):
     params.t0, params.per, params.rp, params.a, params.ecc, params.w = 0.0, row.period, row.radius_ratio, row.axis_ratio, 0.0, 90.0
     params.inc = np.degrees(np.arccos(min(row.impact / row.axis_ratio, 1.0)))
     params.limb_dark, params.u = "quadratic", [0.3, 0.25]  # the middle of the range the fit allows
-    minutes = np.arange(-60 * reach - 5, 60 * reach + 6)
-    model = np.convolve(batman.TransitModel(params, minutes / MINUTES_PER_DAY).light_curve(params), BIN_AVERAGE, "valid")
-    folded.plot(minutes[5:-5] / 60, model, "-", lw=2, color=ORANGE, label="fit")
+    weights = bin_average(bin_width(t))
+    side = len(weights) // 2
+    minutes = np.arange(-60 * reach - side, 60 * reach + side + 1)
+    model = np.convolve(batman.TransitModel(params, minutes / MINUTES_PER_DAY).light_curve(params), weights, "valid")
+    folded.plot(minutes[side:-side] / 60, model, "-", lw=2, color=ORANGE, label="fit")
     folded.set(xlabel="Hours from mid-transit", ylabel="Flux", xlim=(-reach, reach))
     folded.legend(loc="lower right", frameon=False)
     for axis in (whole, folded):
@@ -191,24 +202,27 @@ def plot_page(path, row, lightcurve, place):
     page.savefig(path, dpi=110)
 
 
-def run_star(tic, lightcurves, star):
+def run_star(name, files, star):
     """Everything for one star. Returns its state; the signals are in its folder."""
-    folder = RESULTS / f"TIC_{tic}"
+    start = time.monotonic()
+    folder = RESULTS / name
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
-    state = {"tic": tic, "status": "done", "sectors": 0, "signals": 0, "planet_like": 0}
+    kind, number = split(name)
+    tic = number if kind in ("TIC", "FFI") else int(star.tic) if np.isfinite(star.tic) else None
+    state = {"tic": tic, "star": name.replace("_", " "), "status": "done", "sectors": 0, "signals": 0, "planet_like": 0}
     table = pd.DataFrame(columns=COLUMNS)
     try:
-        if lightcurves is None:
-            state["status"] = "no SPOC 2-minute data"
+        if files is None:
+            state["status"] = NO_DATA[kind]
         else:
-            lightcurve, crowdsap = load_star(tic, lightcurves)
+            lightcurve, crowdsap = load_star(name, files)
             state["sectors"] = lightcurve.SECTOR.nunique()
             found = search_lightcurve(lightcurve)
             if found.empty:
                 state["status"] = "no signal"
             else:
-                table = _measure(tic, lightcurve, crowdsap, found, star, folder)
+                table = _measure({"tic": tic, "star": state["star"]}, lightcurve, crowdsap, found, star, folder)
                 strong = table.snr >= MIN_SNR
                 state |= {"signals": int(strong.sum()), "planet_like": int((strong & (table.verdict == "planet-like")).sum())}
                 if not strong.any():
@@ -216,15 +230,18 @@ def run_star(tic, lightcurves, star):
     except Exception as error:  # one bad star must not stop a list; the reason is in the output
         state["status"] = f"failed: {type(error).__name__}: {error}"
     table[COLUMNS].to_csv(folder / "signals.csv", index=False)
-    (folder / "star.json").write_text(json.dumps(state))  # last: it marks the star as finished
+    state["seconds"] = round(time.monotonic() - start, 1)
+    part = folder / "star.part"
+    part.write_text(json.dumps(state))
+    part.replace(folder / "star.json")  # last, and complete at once: it marks the star as finished
     return state
 
 
-def _measure(tic, lightcurve, crowdsap, found, star, folder):
+def _measure(names, lightcurve, crowdsap, found, star, folder):
     crowdsap = crowdsap.reindex(lightcurve.SECTOR.unique()).median()
     rows, inputs = [], []
     for i, signal in found.iterrows():
-        row = {"tic": tic, "signal": i + 1, "status": "measured", "snr": signal.snr, "repeat": signal["repeat"],
+        row = {**names, "signal": i + 1, "status": "measured", "snr": signal.snr, "repeat": signal["repeat"],
                "sectors": lightcurve.SECTOR.nunique(), "crowdsap": crowdsap}
         alone, place = cut_others(lightcurve, found, i), None
         try:
@@ -241,46 +258,61 @@ def _measure(tic, lightcurve, crowdsap, found, star, folder):
     return table
 
 
-def _finished(tic):
-    path = RESULTS / f"TIC_{tic}" / "star.json"
+def _finished(name):
+    path = RESULTS / name / "star.json"
     state = json.loads(path.read_text()) if path.exists() else {"status": "failed"}
     return None if state["status"].startswith("failed") else state
 
 
-def run_list(tics, keep=True):
+def run_list(names, keep=True):
     """Run many stars at once. Returns their states and signals."""
-    states = {tic: state for tic in tics if keep and (state := _finished(tic))}
-    todo = [tic for tic in tics if tic not in states]
-    on_disk = {int(path.name[4:]) for path in RAW_DIR.glob("*/parquet/TIC_*") if (path / "lightcurve.parquet").exists()}
-    wanted = [tic for tic in todo if tic not in on_disk]
-    archive = {tic: rows[["sector", "uri"]].to_numpy().tolist() for tic, rows in find_lightcurves(wanted).groupby("tic")} if wanted else {}
-    values = star_values(todo) if todo else pd.DataFrame({"tic": []})
-    values = values.set_index("tic").astype(float).reindex(todo)
+    states = {name: state for name in names if keep and (state := _finished(name))}
+    todo = [name for name in names if name not in states]
+    on_disk = {path.parent.name for path in RAW_DIR.glob("*/parquet/*/lightcurve.parquet")}
+    archive = find_files([name for name in todo if name not in on_disk])
+    values = star_values(todo)
     with ProcessPoolExecutor(min(WORKERS, max(len(todo), 1))) as pool:
-        jobs = [pool.submit(run_star, tic, [] if tic in on_disk else archive.get(tic), values.loc[tic]) for tic in todo]
+        jobs = {pool.submit(run_star, name, [] if name in on_disk else archive.get(name), values.loc[name]): name for name in todo}
         for job in tqdm(as_completed(jobs), total=len(jobs), mininterval=30, disable=len(jobs) < 2):
-            states[job.result()["tic"]] = job.result()
-    signals = [table for tic in tics if len(table := pd.read_csv(RESULTS / f"TIC_{tic}" / "signals.csv"))]
-    return pd.DataFrame([states[tic] for tic in tics]), pd.concat(signals) if signals else pd.DataFrame(columns=COLUMNS)
+            states[jobs[job]] = job.result()
+    signals = [table for name in names if len(table := pd.read_csv(RESULTS / name / "signals.csv"))]
+    tables = pd.DataFrame([states[name] for name in names], columns=STATE), pd.concat(signals) if signals else pd.DataFrame(columns=COLUMNS)
+    return tuple(table.astype({"tic": "Int64"}) for table in tables)  # blank for a Kepler or K2 star without a TIC number
+
+
+def read_list(path):
+    """The stars of a list, each once, and the lines that are no star. Blank lines are skipped."""
+    lines = [line.strip() for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines() if line.strip()]
+    names = {line: parse_star(line) for line in lines}
+    return list(dict.fromkeys(name for name in names.values() if name)), [line for line, name in names.items() if not name]
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Search a TESS star for transits and judge every signal.", epilog=NOTE)
-    what = parser.add_mutually_exclusive_group(required=True)
-    what.add_argument("tic", type=int, nargs="?", help="TIC number of the star")
-    what.add_argument("--list", type=Path, help="text file with one TIC number per line")
+    parser = argparse.ArgumentParser(description="Search a star for transits and judge every signal.", epilog=NOTE)
+    parser.add_argument("star", nargs="*", help="TIC number, or FFI, KIC, EPIC or EVEREST and the number")
+    parser.add_argument("--list", type=Path, help="text file with one star per line")
     options = parser.parse_args()
+    if bool(options.star) == bool(options.list):
+        parser.error("give one star, or a list")
+    RESULTS.mkdir(parents=True, exist_ok=True)
     if options.list:
-        tics = list(dict.fromkeys(int(line) for line in options.list.read_text().split()))
-        states, signals = run_list(tics)
+        names, wrong = read_list(options.list)
+        for line in wrong:
+            print(f"skipped, not a star: {line!r}")
+        states, signals = run_list(names)
+        states = pd.concat([states, pd.DataFrame({"star": wrong, "status": "skipped: not a star"})], ignore_index=True)
+        states = states.astype(dict.fromkeys(["sectors", "signals", "planet_like"], "Int64"))
         states.to_csv(RESULTS / f"{options.list.stem}_stars.csv", index=False)
         signals.to_csv(RESULTS / f"{options.list.stem}_signals.csv", index=False)
         print(states.status.str.partition(":")[0].value_counts().to_string(header=False))
     else:
-        states, signals = run_list([options.tic], keep=False)
-        print(f"TIC {options.tic}: {states.status[0]}, {states.sectors[0]} sectors")
+        name = parse_star(" ".join(options.star))
+        if not name:
+            parser.error(f"not a star: {' '.join(options.star)}")
+        states, signals = run_list([name], keep=False)
+        print(f"{states.star[0]}: {states.status[0]}, {states.sectors[0]} sectors")
     if len(signals):
-        print(signals[["tic", "signal", "verdict", "score", "snr", "period_days", "radius_earth", "warnings", "status"]].round(4).fillna("").to_string(index=False))
+        print(signals[["star", "signal", "verdict", "score", "snr", "period_days", "radius_earth", "warnings", "status"]].round(4).fillna("").to_string(index=False))
     print(f"\n{NOTE}\nResults: {RESULTS}")
 
 

@@ -16,16 +16,16 @@ Keep the ingestion, catalogue and raw data. Finish preprocessing with the simple
 
 A neural network can replace stage 2 or 4 later, but only if it beats these on the same test set.
 
-## State of the code (26 December 2026)
+## State of the code (28 December 2026)
 
-- Steps 1 to 8 of the build order are done, and `python -m src.run_star <TIC>` runs all stages on one star (`README.md` explains it), but step 6 missed one of its targets: read it before using the verdicts. `src/catalogs/label_tois.py` makes the labels, `src/ingestion/download_stars.py` downloads and preprocesses the stars, `src/detection` holds the search, `src/fitting` the transit fit, `src/features` the features, `src/ml` the planet or false-positive model (`vetting_model.py`) and its probability and verdicts (`confidence.py`) and the comparison with ExoMiner++ (`exominer.py`), `src/run_star.py` joins them, `src/evaluate_run_star.py` tests the whole, `src/explain_signals.py` sorts its extra signals by cause, and `tests` has the tests of all eight steps. `deep_learning` and `visualization` are empty.
+- Steps 1 to 9 of the build order are done, and `python -m src.run_star <star>` runs all stages on one star (`README.md` explains it), but step 6 missed one of its targets: read it before using the verdicts. `src/catalogs/label_tois.py` makes the labels, `src/ingestion/download_stars.py` downloads and preprocesses the stars, `src/detection` holds the search, `src/fitting` the transit fit, `src/features` the features, `src/ml` the planet or false-positive model (`vetting_model.py`) and its probability and verdicts (`confidence.py`) and the comparison with ExoMiner++ (`exominer.py`), `src/run_star.py` joins them, `src/evaluate_run_star.py` tests the whole, `src/explain_signals.py` sorts its extra signals by cause, and `src/ingestion/other_data.py` reads TESS full-frame, Kepler, K2 and EVEREST light curves, `src/evaluate_new_data.py` tests the pipeline on them, and `tests` has the tests of all nine steps. `deep_learning` and `visualization` are empty.
 - Packages: numpy, pandas, pyarrow, scipy, astropy, wotan (2.1.2 has the `mask` option the fit needs) and pytest. The fit adds batman-package, dynesty and setuptools (batman still imports `distutils`, which Python 3.12 dropped). The model adds scikit-learn (1.10.0).
 - Every result in this file comes from code in this repository. Earlier validation notes, from code that was never part of it, are not included and should not be used.
 - `preprocess_target` in `src/preprocessing/preprocess_lightcurve.py` does the cleaning.
 - Commit numbers in this file and in the plans belong to the working repository. The public copy has everything in one commit on top of its older history.
 - The V2 pipeline fails on every target tried. `PipelineConfig()` needs `pipeline_name`, `MissingValueCleaner` indexes with tuples, `SimpleSelector` omits `FluxData` fields, and `GlobalMedianTransform` omits `Representation` fields.
 - Python 3.11 or later is needed (`StrEnum`), and `requirements.txt` has the exact versions.
-- 2,517 stars are on disk (57 GB in `data/`, not in git): the 2,341 usable stars of step 4, and 176 older ones that are in neither set (open candidates and catalogued binaries). The old downloader (`batch_downloader.py`) needs lightkurve, which is not installed. Use `download_stars.py`: it can be run again at any time, and its reader rebuilds the 232 older light curves exactly.
+- Step 9 added 803 stars of the other kinds to `data/` (`FFI_`, `KIC_`, `EPIC_` folders), and EVEREST versions of 153 of the K2 stars (`EVEREST_`). Before it, 2,517 stars were on disk (57 GB, not in git): the 2,341 usable stars of step 4, and 176 older ones that are in neither set (open candidates and catalogued binaries). The old downloader (`batch_downloader.py`) needs lightkurve, which is not installed. Use `download_stars.py`: it can be run again at any time, and its reader rebuilds the 232 older light curves exactly.
 
 ## Baseline to beat
 
@@ -219,9 +219,101 @@ Do one stage at a time. Do not start the next until the "done when" line is met.
    - The alternate dips of TIC 39516274, measured again on the binned light curve of this pipeline: 315 ± 25 and 38 ± 32 ppm. The search stops at 13 days, so it could only find half of the 14.216 days.
    - Star values come from the TESS Input Catalog, not from the TOI table. The interval factors of step 6 are applied to the radius ratio, and through it to the planet radius.
 
+9. **Test on other data: TESS full-frame, Kepler and K2. Done.** `PLAN_NEW_DATA.md` was committed with the code and the drawn samples before any of these stars was run (commit `6eacf3b`). Models, thresholds, groups and rules are those of steps 2 to 6, and the 151 newer TOIs stay locked. `new_data_report.txt` is the full output, `new_data_groups.csv` has every split, `new_data_results.csv` one row per target. Nothing was tuned.
+   - **The input step** (`src/ingestion/other_data.py`) turns the light curves of the missions into the table of the 2-minute data. Quarter or campaign becomes the sector. Centroids are counted in TESS pixels. Every Kepler and K2 signal gets the warning "judge was trained on TESS data only".
+   - **The time bin** is the larger of 10 minutes and the slowest cadence of the star, in search, noise, fit and features. Slower than 30 minutes stops with "unsupported cadence".
+   - **2-minute results did not change:** 100 stars of step 8 (50 forward, 50 random) were run again, and all 5,371 values of their 131 signals are the same.
+   - **Results.** Shares are of all targets with data, so a missed target is never right. 95% intervals:
+
+   | Sample | Planets, FP | Found, % | Right, % | Uncertain, % | Wrong, % | Right among those found, % | AUC |
+   |---|---|---|---|---|---|---|---|
+   | TESS full-frame, also has 2-minute data | 100, 100 | 93.0 (89.5 to 96.5) | 68.0 (61.0 to 74.0) | 13.0 (8.5 to 17.5) | 12.0 (7.5 to 16.5) | 73.1 (66.7 to 79.0) | 0.896 (0.847 to 0.938) |
+   | TESS full-frame only | 1, 137 | 85.5 (79.7 to 91.3) | 79.7 (73.2 to 86.2) | 2.2 (0.0 to 5.1) | 2.2 (0.0 to 4.3) | 93.2 (88.1 to 97.5) | too few planets |
+   | Kepler | 150, 150 | 87.7 (83.7 to 91.3) | 74.7 (69.7 to 79.7) | 5.0 (2.7 to 7.7) | 5.3 (3.0 to 8.0) | 85.2 (80.6 to 89.4) | 0.972 (0.954 to 0.987) |
+   | Kepler without the "not transit-like" FP | 150, 119 | 92.6 (89.6 to 95.5) | 79.2 (74.3 to 84.0) | 5.6 (3.0 to 8.6) | 5.9 (3.3 to 8.9) | 85.5 (80.7 to 89.6) | 0.970 (0.951 to 0.985) |
+   | K2 | 75, 75 | 54.7 (46.0 to 62.7) | 46.7 (38.7 to 54.0) | 5.3 (2.0 to 9.3) | 2.0 (0.0 to 4.7) | 85.4 (76.8 to 92.7) | 0.972 (0.938 to 0.997) |
+
+   | Sample | Planets found, % | Planets right, % | FP found, % | FP right, % | Fit over published radius ratio, median | Within 10%, % | Published value in our 68% interval, % |
+   |---|---|---|---|---|---|---|---|
+   | TESS full-frame, also has 2-minute data | 95.0 (90.0 to 99.0) | 84.0 (77.0 to 91.0) | 91.0 (85.0 to 96.0) | 52.0 (42.0 to 62.0) | 1.001 (0.994 to 1.013), n = 87 | 87.4 (79.3 to 94.3) | 59.8 (49.4 to 70.1) |
+   | Kepler | 96.7 (93.3 to 99.3) | 84.7 (78.7 to 90.0) | 78.7 (71.3 to 84.7) | 64.7 (56.7 to 72.0) | 1.001 (0.988 to 1.010), n = 144 | 78.5 (71.5 to 84.7) | 47.2 (39.6 to 55.6) |
+   | K2 | 45.3 (34.7 to 56.0) | 40.0 (29.3 to 50.7) | 64.0 (53.3 to 74.7) | 53.3 (42.7 to 65.3) | 1.032 (1.003 to 1.046), n = 34 | 73.5 (58.8 to 88.2) | 50.0 (32.4 to 67.6) |
+
+   - **By depth** (below 0.1%, 0.1 to 1%, above 1%), found and right in %. All splits, also by period, brightness and star type, are in the report; a `*` there marks a share of fewer than 20 targets, too small to judge:
+
+   | Sample | Below 0.1% | 0.1 to 1% | Above 1% |
+   |---|---|---|---|
+   | TESS full-frame, also has 2-minute data | n = 62: 91.9, 85.5 | n = 91: 91.2, 59.3 | n = 47: 97.9, 61.7 |
+   | TESS full-frame only | n = 58: 79.3, 77.6 | n = 73: 90.4, 82.2 | n = 7: too small to judge |
+   | Kepler | n = 151: 89.4, 72.8 | n = 86: 90.7, 86.0 | n = 52: 90.4, 73.1 |
+   | K2 | n = 46: 43.5, 34.8 | n = 49: 61.2, 49.0 | n = 45: 68.9, 66.7 |
+
+   - **Full-frame against 2-minute, the same 200 stars, all sectors:** found +1.0 points (-1.5 to +3.5), right -0.5 (-5.5 to +4.0), uncertain +4.5 (+0.5 to +9.0), wrong -3.0 (-7.0 to +1.5), AUC -0.009 (-0.039 to 0.020). 155 of the 182 measured with both have the same verdict. Only 60 of the stars have the same sectors in both: found 0.0, right -3.3 (-10.0 to +3.3), uncertain +6.7 (+1.7 to +13.3).
+   - **K2 is weak in the search: 68 of 150 targets were missed.** The roll of the spacecraft every 5.9 hours, which the light curves of the mission still contain, is the strongest signal in 26 of the 68 (24 when counted within 1% of a multiple of the roll, as in the first version of this file). That is the largest single cause, but not most of the misses. All causes are in the EVEREST part below.
+   - **The samples cannot be ranked against each other.** They are spread evenly over depth, period, brightness and star type, their false positives are of different kinds, and the AUC only counts what was found and measured (81 of 150 for K2). `tess_both` is not a fresh test of the model: the forward test was used up in steps 6 to 8.
+   - **The radius check cannot show whether our 68% intervals are too narrow or too wide.** The published values have errors too, and often come from the same light curves. A second check combines both errors, and counts a difference below the root of the sum of their squares. Expected are 68% for independent errors, and more for the same data:
+
+   | Sample | Published value in our 68% interval, % | Agree within both errors, % |
+   |---|---|---|
+   | TESS full-frame, also has 2-minute data | 59.8 (49.4 to 70.1), n = 87 | 74.1 (64.7 to 82.4), n = 85 |
+   | Kepler | 47.2 (39.6 to 55.6), n = 144 | 80.6 (73.6 to 86.8), n = 144 |
+   | K2 | 50.0 (32.4 to 67.6), n = 34 | 68.8 (50.0 to 84.4), n = 32 |
+
+   - Not found: 18 of the 37 Kepler targets, 11 of 68 for K2 and 13 of 34 for TESS full-frame were found at a third, half, double or triple period. Found but not measured: 8 Kepler targets, 2 TESS, 1 K2.
+   - **Batches** of 2-minute stars on disk, 6 processes, on a laptop with 15 GB:
+
+   | List | Time | Time per star | Peak memory, all processes |
+   |---|---|---|---|
+   | 1 star (a slow one) | 289 s | 289 s | 0.7 GB |
+   | 10 stars | 426 s | 42.6 s | 4.5 GB |
+   | 100 stars | 867 s | 8.7 s | 6.4 GB |
+   | 100 stars, stopped after 50 and started again | 432 + 503 s | 9.3 s | 6.1 GB |
+
+   - A short list waits for its slowest star: a single star takes 40 s at the median and 550 s at most. One process needs at most 0.8 GB. Kepler stars take 212 s each at the median, up to 33 minutes, because they have about 17 quarters.
+   - The stopped and restarted list gave the same tables as the run without a stop. So did the 15 stars of the crash test, stopped during the downloads. A list with a duplicate, a star that does not exist, two stars without data, a blank line and a line of text finished, with a reason for every bad line.
+   - **Bugs found by these runs and fixed.** Campaign 19 of K2 stores missing data as a flux of 0, which stopped 5 stars (`3a8be07`). Those 5 were run again and none of their targets was found, so the first and the second K2 result are the same in every number. An error of the archive while listing Kepler files stopped a whole list (`7f2174a`). The archive refused 32 star lookups at once (`5629aad`). In the report, the comparison on the same sectors read the sector from the wrong place in the file name and stopped, and shares of fewer than 20 targets had no mark; no number changed.
+   - The Kepler archive was often unavailable (error 503): 57 stars failed in the first pass and 44 in the second, all at the download, and all worked in the third.
+   - Known and not changed: a signal that cannot be measured gives short technical reasons, once "Weights sum to zero" for a K2 signal.
+   - Only one settled planet has full-frame but no 2-minute data, so `tess_ffi_only` tests false positives alone.
+
+   **K2 again, with EVEREST 2.0 light curves.** Decided after seeing the K2 result; the numbers above stay the main result. The note in `PLAN_NEW_DATA.md` was committed before the run (`b70fd9a`), and the code of the comparison before its results were read (`5c715fe`). Everything frozen stayed frozen. `new_data_everest_report.txt` is the full output, `new_data_everest.csv` has both versions of every target.
+   - **Input:** `FCOR` flux, EVEREST's flags 23 (bad) and 24 (missing) dropped, its outlier flag 25 kept because transits get it too. Centroids and CROWDSAP from the files of the mission, joined by cadence number.
+   - **EVEREST does not correct for the light of neighbouring stars, PDCSAP does.** Its apertures are larger, so the CROWDSAP of the mission does not describe them. What the median of `FCOR` has above the median of PDCSAP, which is the light of the star alone, is subtracted. In 14 of 148 stars less than 80% of the light in the aperture comes from the star, in 4 less than 10%. The CROWDSAP feature and the "crowded" warning do not know this.
+   - **Stars without EVEREST data:** EPIC 211919555 (campaign 16) and EPIC 245978988 (campaign 19, which EVEREST lacks). The other 148 are compared, 74 planets and 74 false positives:
+
+   | | Mission | EVEREST | Paired difference |
+   |---|---|---|---|
+   | Found, % | 55.4 (47.3 to 63.5) | 76.4 (69.6 to 82.4) | +20.9 (+12.8 to +29.7) |
+   | Right, % | 47.3 (39.2 to 54.7) | 55.4 (47.3 to 62.9) | +8.1 (-2.0 to +18.2) |
+   | Uncertain, % | 5.4 (2.0 to 9.5) | 5.4 (2.0 to 9.5) | 0.0 (-4.1 to +4.1) |
+   | Wrong, % | 2.0 (0.0 to 4.7) | 5.4 (2.0 to 8.8) | +3.4 (0.0 to +6.8) |
+   | Planets found, % | 45.9 (35.1 to 56.8) | 93.2 (86.5 to 98.6) | +47.3 (+35.1 to +59.5) |
+   | Planets right, % | 40.5 (29.7 to 51.4) | 85.1 (75.7 to 93.2) | +44.6 (+32.4 to +56.8) |
+   | FP found, % | 64.9 (54.1 to 75.7) | 59.5 (48.6 to 70.3) | -5.4 (-13.5 to +4.1) |
+   | FP right, % | 54.1 (43.2 to 64.9) | 25.7 (16.2 to 36.5) | -28.4 (-40.5 to -16.2) |
+   | AUC, all measured by that version | 0.972 (0.938 to 0.997), 34 and 47 | 0.919 (0.828 to 0.984), 69 and 29 | not the same targets |
+   | AUC, the 58 measured by both | 0.953 (0.893 to 0.995) | 0.943 (0.858 to 0.996) | -0.010 (-0.061 to +0.035) |
+   | Fit over published radius ratio, median, 33 planets measured by both | 1.032 | 1.002 | -0.030 (-0.048 to 0.000) |
+   | The same, within 10%, % | 72.7 | 81.8 | +9.1 (-9.1 to +27.3) |
+
+   - **Better for planets:** of the 40 missed with mission data, EVEREST finds 36. One found with mission data is lost.
+   - **Worse for false positives:** 15 of the 44 found could not be measured, against 1 of 48, and 14 of these 15 were right with mission data. The main reason is flag 23, which EVEREST also sets inside deep eclipses: 11 targets lose more than half of their transit cadences this way, all of them false positives, and 9 of these could not be measured. This was seen on a crash-test star before the run and written into the plan. The rule was not changed, so what another choice of flags would give is not known.
+   - **Why targets were missed.** One cause each, the first that fits, in this order:
+
+   | Cause | Mission, all 150 | Mission, the 148 | EVEREST, the 148 | By chance, mission and EVEREST |
+   |---|---|---|---|---|
+   | Strongest signal within 0.01 d of a multiple of 0.2452 d, the roll | 26 | 26 | 3 | 4.1 and 2.4 |
+   | No signal above SNR 7.1 | 18 | 16 | 6 | |
+   | A third, half, double or triple of the period | 9 | 9 | 17 | 0.8 and 0.6 |
+   | Other | 15 | 15 | 9 | |
+   | All misses | 68 | 66 | 35 | |
+
+   - With EVEREST the roll is down to what chance gives. It finds more planets than the 26 roll cases alone explain, so the noise of the roll probably also hides weak transits without being the strongest signal itself. This test cannot separate that from other differences, such as the larger apertures.
+   - **One bug, one rerun.** Campaign 0 of the mission files stores missing PDCSAP as 0. The EVEREST reader took this for the brightness of the star and subtracted all light, so 3 stars failed (EPIC 202059377, 202126887, 202126888). Only they were run again. First result (`new_data_everest_report_first.txt`): found 75.0 instead of 76.4%, right 54.7 instead of 55.4%, uncertain and wrong the same.
+
 ## Inputs
 
-- Light curves: SPOC 2-minute files (have).
+- Light curves: SPOC 2-minute files (have), and since step 9 also TESS-SPOC full-frame, Kepler, K2 and EVEREST files.
 - Star radius, mass, temperature and gravity: in the TOI table, or the TESS Input Catalog for new stars.
 - Target pixel files: needed later for the neighbour-star test (not downloaded).
 

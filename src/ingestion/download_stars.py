@@ -51,9 +51,13 @@ def _read_url(url, data=None):
 
 
 def ask_archive(service, columns, filters):
-    """The rows of an archive table. Now and then the archive answers with an error and is right the next time."""
-    request = {"service": service, "format": "json", "pagesize": 50000, "page": 1, "params": {
-        "columns": columns, "filters": [{"paramName": name, "values": values} for name, values in filters.items()]}}
+    """The rows of an archive table."""
+    return ask_service(service, {"columns": columns, "filters": [{"paramName": name, "values": values} for name, values in filters.items()]})
+
+
+def ask_service(service, params):
+    """Now and then the archive answers with an error and is right the next time."""
+    request = {"service": service, "format": "json", "pagesize": 50000, "page": 1, "params": params}
     for attempt in range(1, DOWNLOAD_RETRIES + 1):
         answer = json.loads(_read_url(f"{ARCHIVE}/v0/invoke", urllib.parse.urlencode({"request": json.dumps(request)}).encode()))
         # a cut-off answer would turn stars with data into stars without
@@ -95,18 +99,23 @@ def _read_sector(path, tic):
 def download_star(job):
     """Fetch the missing sectors of a star and join them into its raw parquet file. Return the error, if any."""
     tic, folder, lightcurves = job
-    parquet = RAW_DIR / folder / "parquet" / f"TIC_{tic}" / "lightcurve.parquet"
+    return fetch_star(f"TIC_{tic}", folder, [(f"sector{sector:04d}_120s.fits", uri) for sector, uri in lightcurves],
+                      lambda path: _read_sector(path, tic))
+
+
+def fetch_star(name, folder, files, read):
+    parquet = RAW_DIR / folder / "parquet" / name / "lightcurve.parquet"
     if parquet.exists():
         return ""
     try:
         paths = []
-        for sector, uri in lightcurves:
-            path = RAW_DIR / folder / "fits" / f"TIC_{tic}" / f"sector{sector:04d}_120s.fits"
+        for file, uri in files:
+            path = RAW_DIR / folder / "fits" / name / file
             if not path.exists():
                 _save(path, _read_url(f"{ARCHIVE}/v0.1/Download/file?uri={uri}"))
             paths.append(path)
         with ONE_AT_A_TIME:
-            table = pd.concat([_read_sector(path, tic) for path in paths])
+            table = pd.concat([read(path) for path in paths])
             _save(parquet, table.sort_values("TIME").to_parquet(index=False))
     except Exception as error:  # one bad star must not stop the others; the reason goes to the log
         return f"{type(error).__name__}: {error}"

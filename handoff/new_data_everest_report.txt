@@ -1,0 +1,89 @@
+stars without EVEREST data: EPIC 245978988, EPIC 211919555
+status with EVEREST: {'done': 142, 'no signal above SNR 7.1': 6, 'no EVEREST data': 2}
+Empty DataFrame
+Columns: [star, status]
+Index: []
+
+Each version by itself, the same stars. * marks a share of fewer than 20 targets
+                                                 mission                 EVEREST
+planets                                              74                      74
+false_positives                                      74                      74
+found                               55.4 (47.3 to 63.5)     76.4 (69.6 to 82.4)
+found_planets                       45.9 (35.1 to 56.8)     93.2 (86.5 to 98.6)
+found_fp                            64.9 (54.1 to 75.7)     59.5 (48.6 to 70.3)
+right                               47.3 (39.2 to 54.7)     55.4 (47.3 to 62.9)
+uncertain                              5.4 (2.0 to 9.5)        5.4 (2.0 to 9.5)
+wrong                                  2.0 (0.0 to 4.7)        5.4 (2.0 to 8.8)
+right_planets                       40.5 (29.7 to 51.4)     85.1 (75.7 to 93.2)
+right_fp                            54.1 (43.2 to 64.9)     25.7 (16.2 to 36.5)
+right_of_found                      85.4 (76.8 to 92.7)     72.6 (63.7 to 80.5)
+auc                              0.972 (0.938 to 0.997)  0.919 (0.828 to 0.984)
+auc_planets                                          34                      69
+auc_fp                                               47                      29
+ratios                                               34                      62
+ratio_median                     1.032 (1.003 to 1.046)  1.006 (0.993 to 1.022)
+ratio_within_10_percent             73.5 (58.8 to 88.2)     77.4 (67.7 to 87.1)
+ratio_in_68_interval                50.0 (32.4 to 67.6)     43.5 (32.2 to 54.8)
+ratios_with_error                                    32                      60
+ratio_agrees_within_both_errors     68.8 (50.0 to 84.4)     70.0 (58.3 to 80.0)
+
+All targets: 148 targets
+  found      mission 55.4 (47.3 to 63.5)      EVEREST 76.4 (69.6 to 82.4)      difference +20.9 (+12.8 to +29.7)
+  right      mission 47.3 (39.2 to 54.7)      EVEREST 55.4 (47.3 to 62.9)      difference +8.1 (-2.0 to +18.2)
+  uncertain  mission 5.4 (2.0 to 9.5)         EVEREST 5.4 (2.0 to 9.5)         difference +0.0 (-4.1 to +4.1)
+  wrong      mission 2.0 (0.0 to 4.7)         EVEREST 5.4 (2.0 to 8.8)         difference +3.4 (+0.0 to +6.8)
+  AUC EVEREST    0.943 (0.858 to 0.996)
+  AUC mission    0.953 (0.893 to 0.995)
+  difference     -0.010 (-0.061 to 0.035)
+  measured with both: 58; the same verdict 49; radius ratio EVEREST / mission: median 0.983, middle 68% 0.893 to 1.058
+
+Planets: 74 targets
+  found      mission 45.9 (35.1 to 56.8)      EVEREST 93.2 (86.5 to 98.6)      difference +47.3 (+35.1 to +59.5)
+  right      mission 40.5 (29.7 to 51.4)      EVEREST 85.1 (75.7 to 93.2)      difference +44.6 (+32.4 to +56.8)
+  uncertain  mission 4.1 (0.0 to 9.5)         EVEREST 4.1 (0.0 to 9.5)         difference +0.0 (-6.8 to +6.8)
+  wrong      mission 1.4 (0.0 to 4.1)         EVEREST 4.1 (0.0 to 9.5)         difference +2.7 (+0.0 to +6.8)
+  measured with both: 33; the same verdict 29; radius ratio EVEREST / mission: median 0.981, middle 68% 0.913 to 1.027
+
+False positives: 74 targets
+  found      mission 64.9 (54.1 to 75.7)      EVEREST 59.5 (48.6 to 70.3)      difference -5.4 (-13.5 to +4.1)
+  right      mission 54.1 (43.2 to 64.9)      EVEREST 25.7 (16.2 to 36.5)      difference -28.4 (-40.5 to -16.2)
+  uncertain  mission 6.8 (1.4 to 13.5)        EVEREST 6.8 (1.4 to 12.2)        difference +0.0 (-5.4 to +5.4)
+  wrong      mission 2.7 (0.0 to 6.8)         EVEREST 6.8 (1.4 to 12.2)        difference +4.1 (-1.4 to +9.5)
+  measured with both: 25; the same verdict 20; radius ratio EVEREST / mission: median 0.987, middle 68% 0.785 to 1.146
+
+Radius ratio, fit over published, 33 planets measured with both
+  median          mission 1.032   EVEREST 1.002   difference -0.030 (-0.048 to -0.000)
+  within 10%, %   mission 72.727   EVEREST 81.818   difference +9.091 (-9.091 to +27.273)
+
+Mission light curves, all 150 targets: 68 of 150 targets missed, 50 of them with another signal above SNR 7.1
+  strongest signal within 0.01 d of a multiple of 0.2452 d    26   by chance 4.1; 26 if the other causes are ignored
+  no signal above SNR 7.1                                     18
+  a third, half, double or triple of the period                9   by chance 0.8; 11 if the other causes are ignored
+  other                                                       15
+
+Mission light curves, the stars with both versions: 66 of 148 targets missed, 50 of them with another signal above SNR 7.1
+  strongest signal within 0.01 d of a multiple of 0.2452 d    26   by chance 4.1; 26 if the other causes are ignored
+  no signal above SNR 7.1                                     16
+  a third, half, double or triple of the period                9   by chance 0.8; 11 if the other causes are ignored
+  other                                                       15
+
+EVEREST light curves: 35 of 148 targets missed, 29 of them with another signal above SNR 7.1
+  strongest signal within 0.01 d of a multiple of 0.2452 d     3   by chance 2.4; 3 if the other causes are ignored
+  no signal above SNR 7.1                                      6
+  a third, half, double or triple of the period               17   by chance 0.6; 20 if the other causes are ignored
+  other                                                        9
+
+less than 80% of the light in the EVEREST aperture comes from the star: 14 of 148 stars, below 10%: 4
+targets measured with mission data that lose more than half of their transit cadences to a flag 23 without a K2 flag: 11 of 81
+          star label    depth result_mission result_everest
+EPIC_212085740    FP  77469.0          right      uncertain
+EPIC_211839430    FP 114984.0          right   not measured
+EPIC_211964001    FP  32035.0          right   not measured
+EPIC_251345848    FP  37899.0          right          right
+EPIC_212207194    FP 119700.0          right   not measured
+EPIC_201569483    FP  94300.0          right   not measured
+EPIC_211839462    FP  91385.0          right   not measured
+EPIC_251393748    FP 190291.0          right   not measured
+EPIC_211432167    FP   9442.0          right   not measured
+EPIC_212012387    FP 405896.0          right   not measured
+EPIC_212210390    FP  62814.0          right   not measured

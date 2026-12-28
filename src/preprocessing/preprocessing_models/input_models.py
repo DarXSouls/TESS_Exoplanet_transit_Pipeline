@@ -44,10 +44,11 @@ class PreprocessInput:
     catalog: str
 
     parquet_file: Path
+    name: str | None = None  # folder name, for stars that do not go by their TIC number
 
     @property
     def target_directory(self) -> str:
-        return f"TIC_{self.tic_id}"
+        return self.name or f"TIC_{self.tic_id}"
 
 
 

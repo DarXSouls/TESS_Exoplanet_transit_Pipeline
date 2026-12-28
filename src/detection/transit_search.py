@@ -7,7 +7,8 @@ import numpy as np
 import pandas as pd
 from astropy.timeseries import BoxLeastSquares
 
-BIN_DAYS = 10 / 1440
+BIN_DAYS = 10 / 1440  # or the cadence of the data, if that is longer
+MAX_CADENCE = 31 / 1440  # the shortest transits that are searched last about as long
 EDGE_DAYS = 0.3  # detrending is unreliable this close to a gap
 GAP_DAYS = 0.5
 MIN_PERIOD = 0.3  # days
@@ -20,13 +21,44 @@ PERIOD_BANDS = np.array([MIN_PERIOD, 1.0, 3.5, MAX_PERIOD])
 PEAKS_PER_BAND = 10
 
 
+def _spacing(time):
+    # the lower quartile: gaps and cut-out transits must not count
+    return np.percentile(np.diff(time), 25) if len(time) > 1 else 0.0
+
+
+def bin_width(time):
+    """Width of the time bins in days, from the times of one sector or of the bins themselves."""
+    spacing = _spacing(time)
+    return BIN_DAYS if spacing < 1.1 * BIN_DAYS else spacing
+
+
+def star_bin_width(lightcurve):
+    """One width for the whole star: that of the sector with the slowest cadence."""
+    sectors = [sector.TIME.to_numpy(float) for _, sector in lightcurve.groupby("SECTOR")]
+    # a scrap of a sector says little about the cadence
+    width = max(map(bin_width, [time for time in sectors if len(time) >= 50] or sectors), default=BIN_DAYS)
+    if width > MAX_CADENCE:
+        raise ValueError(f"unsupported cadence: one point every {width * 1440:.0f} minutes, the search needs 30 or less")
+    return width
+
+
+def time_bins(time, width):
+    """The bin of every point."""
+    spacing = _spacing(time)
+    if spacing > 0.9 * width:
+        return np.arange(len(time))  # one point per bin: rounding would join some points and leave other bins empty
+    # half a cadence earlier, so that no point falls on an edge. Not for 2-minute data: it was trained without
+    start = time[0] - (spacing / 2 if spacing > 0.25 * width else 0)
+    return np.floor((time - start) / width)
+
+
 def _prepare(lightcurve):
-    """Bin to 10 minutes, drop segment edges and flares. Return time, flux and per-sector noise."""
+    """Bin in time, drop segment edges and flares. Return time, flux and per-sector noise."""
     parts = [np.empty((3, 0))]
+    width = star_bin_width(lightcurve)
     for _, sector in lightcurve.groupby("SECTOR"):
         time = sector.TIME.to_numpy(float)
-        bins = np.floor((time - time[0]) / BIN_DAYS)
-        table = pd.DataFrame({"t": time, "y": sector.DETRENDED_FLUX.to_numpy(float)}).groupby(bins).mean()
+        table = pd.DataFrame({"t": time, "y": sector.DETRENDED_FLUX.to_numpy(float)}).groupby(time_bins(time, width)).mean()
         t, y = table.t.to_numpy(), table.y.to_numpy()
         breaks = np.flatnonzero(np.diff(t) > GAP_DAYS)
         starts, ends = t[np.r_[0, breaks + 1]], t[np.r_[breaks, t.size - 1]]
@@ -47,7 +79,7 @@ def noise_variance(t, y, dy, outside, duration):
     _, window = np.unique(window, return_inverse=True)
     count = np.bincount(window)
     average = np.bincount(window, ((1 - y) / dy)[outside]) / count
-    full = count >= 0.7 * duration / BIN_DAYS
+    full = count >= 0.7 * duration / bin_width(t)
     if full.sum() < 10:
         return np.inf
     average, count = average[full], np.median(count[full])
